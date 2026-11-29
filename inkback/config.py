@@ -8,7 +8,8 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent
 
 # .env 파일이 있으면 그 안의 값을 환경 변수로 읽어 온다 (API 키 등).
-load_dotenv(ROOT / ".env")
+# override=True: 셸에 이미 같은 이름의 (빈) 환경 변수가 있어도 .env 값을 우선한다.
+load_dotenv(ROOT / ".env", override=True)
 
 # 폴더 위치
 PROMPTS_DIR = ROOT / "prompts"
