@@ -5,6 +5,7 @@ dist/
 .vite/
 *.tsbuildinfo
 .uv-cache/
+.tmp/
 
 __pycache__/
 *.py[cod]
@@ -13,11 +14,13 @@ __pycache__/
 
 .env
 .env.*
+solapi.env
 !.env.example
 
 *.db
 *.sqlite
 *.sqlite3
+data/faxes/
 
 .DS_Store
 Thumbs.db

@@ -1,9 +1,16 @@
-# (2026-11-25) @Gomchiiii FAXAI 백엔드에서 실행할 FastAPI 애플리케이션 객체를 생성하는 파일입니다.
+# (2026-11-30) @Gomchiiii 환경변수 로드와 Mock·SOLAPI 라우터 등록을 포함한 FastAPI 애플리케이션 진입점입니다.
 
 import os
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+load_dotenv(PROJECT_ROOT / ".env")
+load_dotenv(PROJECT_ROOT / "solapi.env", override=False)
 
 from app.dashboard import router as dashboard_router
 from app.family import router as family_router
@@ -11,6 +18,7 @@ from app.fax import router as fax_router, status_router as fax_status_router
 from app.fax_macro import router as fax_macro_router
 from app.letter import router as letter_router
 from app.memory import router as memory_router
+from app.solapi_fax import router as solapi_fax_router
 
 
 app = FastAPI(title="FAXAI API")
@@ -29,6 +37,7 @@ app.include_router(fax_status_router)
 app.include_router(fax_macro_router)
 app.include_router(letter_router)
 app.include_router(memory_router)
+app.include_router(solapi_fax_router)
 
 if os.getenv("FAXAI_DEV_MODE") == "1":
     from app.dev import router as dev_router

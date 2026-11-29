@@ -1,4 +1,4 @@
-// (2026-11-25) @Gomchiiii FAXAI의 기본 여섯 화면과 개발 도구 화면으로 이동하는 탐색 메뉴를 정의하는 파일입니다.
+// (2026-11-30) @Gomchiiii FAXAI의 실팩스 발송 화면을 포함한 주요 탐색 메뉴를 정의하는 파일입니다.
 
 import { NavLink } from "react-router-dom";
 
@@ -10,6 +10,7 @@ const navigationItems = [
   { to: "/data", label: "자료 등록" },
   { to: "/memories", label: "메모리 검토" },
   { to: "/letters", label: "편지 생성" },
+  { to: "/fax/send", label: "팩스 발송" },
   { to: "/archive", label: "보관함" },
   { to: "/terminal", label: "단말 상태" },
 ];

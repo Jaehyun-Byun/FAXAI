@@ -1,0 +1,171 @@
+/* (2026-11-30) @Gomchiiii SOLAPI 설정 상태와 실제 팩스 발송 폼·접수 결과의 화면 스타일을 정의합니다. */
+
+.fax-send-page {
+  display: grid;
+  gap: 24px;
+}
+
+.fax-send-page .page-header {
+  margin-bottom: 8px;
+}
+
+.configuration-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.configuration-heading h2 {
+  margin-bottom: 8px;
+}
+
+.configuration-heading p {
+  margin: 0;
+  color: #666;
+}
+
+.configuration-heading > strong {
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.configuration-heading > strong.ready {
+  color: #17633a;
+  background: #e7f6ed;
+}
+
+.configuration-heading > strong.not-ready {
+  color: #8b6115;
+  background: #fff3d8;
+}
+
+.configuration-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.configuration-item {
+  display: grid;
+  gap: 7px;
+  padding: 14px;
+  border: 1px solid #e4e4de;
+  border-radius: 8px;
+  background: #fafaf8;
+}
+
+.configuration-item span {
+  color: #666;
+  font-size: 13px;
+}
+
+.configuration-item strong {
+  font-size: 14px;
+}
+
+.configuration-item .configured {
+  color: #17633a;
+}
+
+.configuration-item .missing {
+  color: #8b1d1d;
+}
+
+.fax-send-form {
+  display: grid;
+  gap: 22px;
+}
+
+.fax-send-form label {
+  display: grid;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.fax-send-form input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 13px;
+  border: 1px solid #c9c9c3;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.fax-send-form input[type="file"] {
+  padding: 10px;
+}
+
+.fax-send-form small {
+  color: #777;
+  font-weight: 400;
+}
+
+.fax-send-form .fax-recipient-notice {
+  color: #8b6115;
+}
+
+.fax-send-form button {
+  justify-self: start;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 6px;
+  color: #fff;
+  background: #111;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fax-send-form button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.fax-send-error {
+  margin: 0;
+  padding: 12px 14px;
+  color: #8b1d1d;
+  border: 1px solid #e3b5b5;
+  border-radius: 6px;
+  background: #fff4f4;
+}
+
+.fax-send-result {
+  border-color: #a9d5ba;
+  background: #f2fbf5;
+}
+
+.fax-send-result > strong {
+  color: #17633a;
+  font-size: 18px;
+}
+
+.fax-send-result > p {
+  margin: 10px 0 22px;
+  color: #3e5d49;
+  line-height: 1.6;
+}
+
+.fax-send-result dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.fax-send-result dl > div {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.fax-send-result dt {
+  color: #666;
+}
+
+.fax-send-result dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: monospace;
+}

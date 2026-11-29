@@ -1,4 +1,4 @@
-# (2026-11-25) @Gomchiiii Mock 팩스 발송과 송수신 상태 기록·조회를 제공하며 향후 실제 인터넷 팩스 API로 교체할 수 있는 MVP 기능 파일입니다.
+# (2026-11-30) @Gomchiiii Mock 및 SOLAPI 실팩스의 송수신 상태와 공급자 식별자·수신문서 경로를 저장·조회하는 파일입니다.
 
 import re
 import sqlite3
@@ -60,6 +60,11 @@ class FaxEventResponse(BaseModel):
     text: str
     status: str
     created_at: datetime
+    provider_message_id: str | None = None
+    provider_group_id: str | None = None
+    provider_file_id: str | None = None
+    document_url: str | None = None
+    document_path: str | None = None
 
 
 def validate_fax_number(value: str) -> str:
@@ -85,10 +90,27 @@ def create_fax_event_table(connection: sqlite3.Connection) -> None:
             remote_number TEXT NOT NULL,
             text TEXT NOT NULL,
             status TEXT NOT NULL,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            provider_message_id TEXT,
+            provider_group_id TEXT,
+            provider_file_id TEXT,
+            document_url TEXT,
+            document_path TEXT
         )
         """
     )
+    existing_columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(fax_event)").fetchall()
+    }
+    for column_name in (
+        "provider_message_id",
+        "provider_group_id",
+        "provider_file_id",
+        "document_url",
+        "document_path",
+    ):
+        if column_name not in existing_columns:
+            connection.execute(f"ALTER TABLE fax_event ADD COLUMN {column_name} TEXT")
 
 
 # (2026-11-25) @Gomchiiii 외부 팩스 기록 저장소로 교체할 때 이 이벤트 저장 함수의 구현만 변경합니다.
@@ -98,6 +120,11 @@ def save_fax_event(
     text: str,
     event_status: str,
     created_at: datetime,
+    provider_message_id: str | None = None,
+    provider_group_id: str | None = None,
+    provider_file_id: str | None = None,
+    document_url: str | None = None,
+    document_path: str | None = None,
 ) -> int:
     FAX_DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
@@ -110,8 +137,13 @@ def save_fax_event(
                 remote_number,
                 text,
                 status,
-                created_at
-            ) VALUES (?, ?, ?, ?, ?)
+                created_at,
+                provider_message_id,
+                provider_group_id,
+                provider_file_id,
+                document_url,
+                document_path
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 direction.value,
@@ -119,6 +151,11 @@ def save_fax_event(
                 text,
                 event_status,
                 created_at.isoformat(),
+                provider_message_id,
+                provider_group_id,
+                provider_file_id,
+                document_url,
+                document_path,
             ),
         )
         event_id = cursor.lastrowid
@@ -136,6 +173,11 @@ def build_fax_event_response(row: tuple) -> FaxEventResponse:
         text=row[3],
         status=row[4],
         created_at=datetime.fromisoformat(row[5]),
+        provider_message_id=row[6],
+        provider_group_id=row[7],
+        provider_file_id=row[8],
+        document_url=row[9],
+        document_path=row[10],
     )
 
 
@@ -145,7 +187,9 @@ def list_fax_events(limit: int | None = None) -> list[FaxEventResponse]:
         return []
 
     query = """
-        SELECT id, direction, remote_number, text, status, created_at
+        SELECT id, direction, remote_number, text, status, created_at,
+               provider_message_id, provider_group_id, provider_file_id,
+               document_url, document_path
         FROM fax_event
         ORDER BY created_at DESC, id DESC
     """
@@ -159,6 +203,79 @@ def list_fax_events(limit: int | None = None) -> list[FaxEventResponse]:
         rows = connection.execute(query, parameters).fetchall()
 
     return [build_fax_event_response(row) for row in rows]
+
+
+def get_fax_event(event_id: int) -> FaxEventResponse | None:
+    if not FAX_DATABASE_PATH.exists():
+        return None
+    with sqlite3.connect(FAX_DATABASE_PATH) as connection:
+        create_fax_event_table(connection)
+        row = connection.execute(
+            """
+            SELECT id, direction, remote_number, text, status, created_at,
+                   provider_message_id, provider_group_id, provider_file_id,
+                   document_url, document_path
+            FROM fax_event
+            WHERE id = ?
+            """,
+            (event_id,),
+        ).fetchone()
+    return build_fax_event_response(row) if row else None
+
+
+def save_provider_fax_event(
+    direction: FaxDirection,
+    remote_number: str,
+    text: str,
+    event_status: str,
+    created_at: datetime,
+    *,
+    provider_file_id: str,
+    document_url: str | None = None,
+) -> bool:
+    FAX_DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(FAX_DATABASE_PATH) as connection:
+        create_fax_event_table(connection)
+        existing = connection.execute(
+            "SELECT id FROM fax_event WHERE provider_file_id = ?",
+            (provider_file_id,),
+        ).fetchone()
+        if existing:
+            return False
+    save_fax_event(
+        direction=direction,
+        remote_number=remote_number,
+        text=text,
+        event_status=event_status,
+        created_at=created_at,
+        provider_file_id=provider_file_id,
+        document_url=document_url,
+    )
+    return True
+
+
+def update_fax_event_status(provider_message_id: str, event_status: str) -> bool:
+    if not FAX_DATABASE_PATH.exists():
+        return False
+    with sqlite3.connect(FAX_DATABASE_PATH) as connection:
+        create_fax_event_table(connection)
+        cursor = connection.execute(
+            "UPDATE fax_event SET status = ? WHERE provider_message_id = ?",
+            (event_status, provider_message_id),
+        )
+        return cursor.rowcount > 0
+
+
+def update_fax_event_document_path(provider_file_id: str, document_path: str) -> bool:
+    if not FAX_DATABASE_PATH.exists():
+        return False
+    with sqlite3.connect(FAX_DATABASE_PATH) as connection:
+        create_fax_event_table(connection)
+        cursor = connection.execute(
+            "UPDATE fax_event SET document_path = ? WHERE provider_file_id = ?",
+            (document_path, provider_file_id),
+        )
+        return cursor.rowcount > 0
 
 
 # (2026-11-25) @Gomchiiii 실제 인터넷 팩스 API를 연동할 때 이 Mock 발송 함수의 구현만 변경합니다.

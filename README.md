@@ -48,6 +48,15 @@ $env:FAXAI_DEV_MODE="1"
 - API 상태 확인: <http://127.0.0.1:8000/health>
 - 개발 도구: <http://localhost:5173/dev>
 
+## SOLAPI 실팩스
+
+실제 팩스 기능은 SOLAPI를 사용합니다. 웹의 **팩스 발송** 메뉴에서 수신번호와 문서를 선택하면 실제 발송되며 요금이 발생할 수 있습니다.
+
+- 연동·권한·웹훅 설명: [docs/solapi.md](docs/solapi.md)
+- 새 개발기기 설치와 데이터 이전: [docs/new-device-setup.md](docs/new-device-setup.md)
+
+`solapi.env`와 `.env`에는 비밀키가 들어가므로 Git에서 제외됩니다. 새 기기에서는 파일을 직접 안전하게 옮기거나 API 키를 다시 발급해야 합니다.
+
 ## 웹 빌드
 
 ```powershell
@@ -68,7 +77,7 @@ API 실행 후 <http://127.0.0.1:8000/docs>에 접속합니다. 사용할 API를
 
 ## 데이터 저장 위치
 
-가족 기본정보는 최초 저장 시 `data/family.db`에 생성됩니다. 이 파일은 Git에서 제외됩니다.
+가족 기본정보와 편지·팩스 기록은 `data/*.db`에 생성됩니다. 수신 팩스 문서는 `data/faxes/`에 저장됩니다. 이 파일들은 개인정보를 포함할 수 있어 Git에서 제외됩니다.
 
 ## 프로젝트 구조
 
@@ -76,8 +85,9 @@ API 실행 후 <http://127.0.0.1:8000/docs>에 접속합니다. 사용할 API를
 FAXAI/
 ├─ apps/web/              # React 웹앱
 ├─ services/api/app/      # FastAPI 애플리케이션
+├─ services/api/scripts/  # SOLAPI 점검·명시적 실발송 스크립트
 ├─ services/api/tests/    # API 자동 테스트
-├─ data/family.db         # 로컬 가족 기본정보 DB
+├─ data/                   # Git에서 제외되는 로컬 DB와 수신 문서
 └─ docs/                  # 프로젝트 문서
 ```
 
