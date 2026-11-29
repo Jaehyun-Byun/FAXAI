@@ -1,0 +1,14 @@
+# (2026-11-29) @Jaehyun-Byun inkback 답장 생성 엔진에 필요한 Python 패키지를 정의하는 파일입니다.
+
+# 0단계 (지금 설치)
+anthropic==2.14.0
+python-dotenv==1.2.4
+pydantic==2.14.4
+jinja2==3.1.6
+pytest==9.0.1
+
+# 단계별 테스트 화면 (studio.py)
+streamlit==1.67.0
+
+# 2단계 기억 검색에서 추가: sentence-transformers, numpy
+# 5단계 손글씨 렌더에서 추가: pillow
