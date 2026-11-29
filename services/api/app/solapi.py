@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -80,6 +81,12 @@ class SolapiSendResult:
     group_id: str
     message_id: str
     status: str
+
+
+@dataclass(frozen=True)
+class SolapiReceivedFaxPage:
+    items: list[dict[str, Any]]
+    next_key: str | None
 
 
 def normalize_solapi_number(value: str) -> str:
@@ -152,11 +159,13 @@ class SolapiClient:
         path: str,
         *,
         json: dict[str, Any] | None = None,
+        params: dict[str, str | int] | None = None,
     ) -> dict[str, Any]:
         response = self.http_client.request(
             method,
             path,
             json=json,
+            params=params,
             headers={
                 "Authorization": build_authorization_header(
                     self.settings.api_key,
@@ -189,6 +198,35 @@ class SolapiClient:
         if not isinstance(payload, dict):
             raise SolapiApiError("SOLAPI가 예상하지 못한 응답을 반환했습니다.")
         return payload
+
+    def list_received_faxes(
+        self,
+        *,
+        limit: int = 100,
+        start_key: str | None = None,
+    ) -> SolapiReceivedFaxPage:
+        request_params: dict[str, str | int] = {"limit": limit}
+        if start_key:
+            request_params["startKey"] = start_key
+        payload = self._request(
+            "GET",
+            "/fax/v1/received-faxes",
+            params=request_params,
+        )
+        items = payload.get("list")
+        if not isinstance(items, list) or not all(
+            isinstance(item, dict) for item in items
+        ):
+            raise SolapiApiError("SOLAPI 수신함 목록 형식이 올바르지 않습니다.")
+        next_key = payload.get("nextKey")
+        return SolapiReceivedFaxPage(
+            items=items,
+            next_key=next_key if isinstance(next_key, str) and next_key else None,
+        )
+
+    def get_received_fax(self, received_fax_id: str) -> dict[str, Any]:
+        safe_id = quote(received_fax_id, safe="")
+        return self._request("GET", f"/fax/v1/received-faxs/{safe_id}")
 
     def upload_fax(self, document: bytes, file_name: str) -> str:
         if not document:

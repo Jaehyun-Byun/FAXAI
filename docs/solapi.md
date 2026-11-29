@@ -112,6 +112,18 @@ https://<공개 도메인>/fax/webhooks/solapi
 
 로컬 주소 `127.0.0.1`은 SOLAPI가 호출할 수 없습니다. 수신 자동화를 사용하려면 배포된 공개 HTTPS 서버나 HTTPS 터널이 필요합니다. 공개 주소가 바뀌면 SOLAPI 웹훅 URL도 수정해야 합니다.
 
+## 기존 수신함 동기화
+
+웹훅 연결 전에 도착한 팩스나 웹훅을 놓친 팩스는 웹의 **단말 상태** 화면에서 **수신함 동기화**를 눌러 가져옵니다. 서버는 SOLAPI `GET /fax/v1/received-faxes`를 페이지 끝까지 조회하고 `fileId`를 기준으로 기존 기록과 중복 제거합니다.
+
+동기화 API를 직접 호출하려면 다음 명령을 사용합니다.
+
+```powershell
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/fax/solapi/sync-inbox
+```
+
+새로 저장된 문서는 `data/faxes/incoming`에 다운로드되며 단말 상태 화면의 **수신 문서 열기**로 확인할 수 있습니다. SOLAPI가 TIFF로 제공한 수신 문서는 원본 `.tif`를 보존하면서 브라우저에서 열 수 있는 `.pdf`로 자동 변환합니다. 조회에는 API Key의 `message:read` 권한이 필요합니다.
+
 ## 상태와 오류 해석
 
 | 상태·코드 | 의미 | 대응 |

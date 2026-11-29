@@ -223,6 +223,26 @@ def get_fax_event(event_id: int) -> FaxEventResponse | None:
     return build_fax_event_response(row) if row else None
 
 
+def get_fax_event_by_provider_file_id(
+    provider_file_id: str,
+) -> FaxEventResponse | None:
+    if not FAX_DATABASE_PATH.exists():
+        return None
+    with sqlite3.connect(FAX_DATABASE_PATH) as connection:
+        create_fax_event_table(connection)
+        row = connection.execute(
+            """
+            SELECT id, direction, remote_number, text, status, created_at,
+                   provider_message_id, provider_group_id, provider_file_id,
+                   document_url, document_path
+            FROM fax_event
+            WHERE provider_file_id = ?
+            """,
+            (provider_file_id,),
+        ).fetchone()
+    return build_fax_event_response(row) if row else None
+
+
 def save_provider_fax_event(
     direction: FaxDirection,
     remote_number: str,
@@ -241,6 +261,15 @@ def save_provider_fax_event(
             (provider_file_id,),
         ).fetchone()
         if existing:
+            if document_url:
+                connection.execute(
+                    """
+                    UPDATE fax_event
+                    SET document_url = COALESCE(document_url, ?)
+                    WHERE id = ?
+                    """,
+                    (document_url, existing[0]),
+                )
             return False
     save_fax_event(
         direction=direction,

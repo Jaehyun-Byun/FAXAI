@@ -1,9 +1,10 @@
-# (2026-11-30) @Gomchiiii 웹앱의 SOLAPI 실발송·설정 상태·서명 검증 수신 웹훅을 제공하는 FastAPI 라우터 파일입니다.
+# (2026-11-30) @Gomchiiii SOLAPI 실발송·수신함 동기화와 수신 TIFF의 PDF 변환을 제공하는 FastAPI 라우터 파일입니다.
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import io
 import json
 import os
 import time
@@ -14,7 +15,9 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, status
+from PIL import Image, ImageSequence, UnidentifiedImageError
 from pydantic import BaseModel
+from starlette.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from app import fax
@@ -50,6 +53,14 @@ class SolapiFaxSendResponse(BaseModel):
 
 class SolapiWebhookResponse(BaseModel):
     accepted: int
+
+
+class SolapiInboxSyncResponse(BaseModel):
+    scanned: int
+    added: int
+    existing: int
+    skipped: int
+    downloads_queued: int
 
 
 def verify_solapi_webhook_signature(
@@ -91,6 +102,68 @@ def parse_received_at(value: object) -> datetime:
     return datetime.now(timezone.utc)
 
 
+def is_pdf_document(content: bytes) -> bool:
+    return content.startswith(b"%PDF-")
+
+
+def is_tiff_document(content: bytes) -> bool:
+    return content.startswith((b"II*\x00", b"MM\x00*"))
+
+
+def convert_tiff_to_pdf(content: bytes) -> bytes:
+    if not is_tiff_document(content):
+        raise ValueError("TIFF 문서가 아닙니다.")
+
+    with Image.open(io.BytesIO(content)) as source:
+        frames = [frame.copy().convert("RGB") for frame in ImageSequence.Iterator(source)]
+        if not frames:
+            raise ValueError("TIFF 문서에 페이지가 없습니다.")
+        resolution = source.info.get("dpi", (200, 200))[0] or 200
+
+    output = io.BytesIO()
+    first_page, *remaining_pages = frames
+    first_page.save(
+        output,
+        format="PDF",
+        save_all=True,
+        append_images=remaining_pages,
+        resolution=float(resolution),
+    )
+    return output.getvalue()
+
+
+def save_received_fax_document(content: bytes, file_id: str) -> Path:
+    safe_file_id = "".join(
+        character if character.isalnum() or character in "-_" else "_"
+        for character in file_id
+    )[:120]
+    RECEIVED_FAX_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    destination = RECEIVED_FAX_DIRECTORY / f"{safe_file_id}.pdf"
+
+    if is_pdf_document(content):
+        destination.write_bytes(content)
+        return destination
+    if is_tiff_document(content):
+        (RECEIVED_FAX_DIRECTORY / f"{safe_file_id}.tif").write_bytes(content)
+        destination.write_bytes(convert_tiff_to_pdf(content))
+        return destination
+    raise ValueError("지원하지 않는 수신 팩스 파일 형식입니다.")
+
+
+def ensure_received_fax_pdf(document_path: Path) -> Path:
+    content = document_path.read_bytes()
+    if is_pdf_document(content):
+        return document_path
+    if not is_tiff_document(content):
+        raise ValueError("저장된 수신 팩스가 PDF 또는 TIFF 형식이 아닙니다.")
+
+    backup_path = document_path.with_suffix(".tif")
+    if not backup_path.exists():
+        backup_path.write_bytes(content)
+    document_path.write_bytes(convert_tiff_to_pdf(content))
+    return document_path
+
+
 def download_received_fax(url: str, file_id: str) -> None:
     parsed_url = urlparse(url)
     if parsed_url.scheme != "https":
@@ -98,35 +171,86 @@ def download_received_fax(url: str, file_id: str) -> None:
     try:
         response = httpx.get(url, timeout=30.0, follow_redirects=True)
         response.raise_for_status()
-        RECEIVED_FAX_DIRECTORY.mkdir(parents=True, exist_ok=True)
-        destination = RECEIVED_FAX_DIRECTORY / f"{file_id}.pdf"
-        destination.write_bytes(response.content)
+        destination = save_received_fax_document(response.content, file_id)
         fax.update_fax_event_document_path(file_id, str(destination))
-    except (httpx.HTTPError, OSError):
+    except (httpx.HTTPError, OSError, UnidentifiedImageError, ValueError):
         return
+
+
+def first_string(event: dict[str, object], *keys: str) -> str | None:
+    for key in keys:
+        value = event.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def received_fax_document_url(event: dict[str, object]) -> str | None:
+    direct_url = first_string(event, "url", "fileUrl", "downloadUrl")
+    if direct_url:
+        return direct_url
+    file_value = event.get("file")
+    if isinstance(file_value, dict):
+        return first_string(file_value, "url", "fileUrl", "downloadUrl")
+    return None
+
+
+def save_received_fax_event(event: dict[str, object]) -> tuple[bool, str | None, str | None]:
+    file_id = first_string(event, "fileId", "faxFileId")
+    received_fax_id = first_string(event, "receivedFaxId", "id", "_id")
+    provider_file_id = file_id or (
+        f"received:{received_fax_id}" if received_fax_id else None
+    )
+    if not provider_file_id:
+        return False, None, None
+
+    page_count = event.get("pageCount", event.get("pages"))
+    try:
+        normalized_page_count = int(page_count) if page_count is not None else None
+    except (TypeError, ValueError):
+        normalized_page_count = None
+    page_label = (
+        f"{normalized_page_count}페이지"
+        if normalized_page_count is not None
+        else "문서"
+    )
+    sender_number = first_string(
+        event,
+        "from",
+        "fromNumber",
+        "senderNumber",
+        "sender",
+    ) or "알 수 없음"
+    document_url = received_fax_document_url(event)
+    created = fax.save_provider_fax_event(
+        direction=fax.FaxDirection.incoming,
+        remote_number=sender_number,
+        text=f"수신 팩스 {page_label}",
+        event_status="received",
+        created_at=parse_received_at(
+            event.get("dateReceived")
+            or event.get("receivedAt")
+            or event.get("dateCreated")
+            or event.get("createdAt")
+        ),
+        provider_file_id=provider_file_id,
+        document_url=document_url,
+    )
+    return created, document_url, provider_file_id
 
 
 def process_solapi_event(
     event: dict[str, object],
     background_tasks: BackgroundTasks,
 ) -> None:
-    file_id = event.get("fileId")
-    document_url = event.get("url")
-    if isinstance(file_id, str) and isinstance(document_url, str):
-        page_count = event.get("pageCount")
-        page_label = f"{page_count}페이지" if isinstance(page_count, int) else "문서"
-        sender_number = str(event.get("from", "알 수 없음"))
-        created = fax.save_provider_fax_event(
-            direction=fax.FaxDirection.incoming,
-            remote_number=sender_number,
-            text=f"수신 팩스 {page_label}",
-            event_status="received",
-            created_at=parse_received_at(event.get("dateReceived")),
-            provider_file_id=file_id,
-            document_url=document_url,
-        )
-        if created:
-            background_tasks.add_task(download_received_fax, document_url, file_id)
+    if first_string(event, "fileId", "faxFileId"):
+        created, document_url, provider_file_id = save_received_fax_event(event)
+        if created and document_url and provider_file_id:
+            background_tasks.add_task(
+                download_received_fax,
+                document_url,
+                provider_file_id,
+            )
         return
 
     message_id = event.get("messageId")
@@ -149,6 +273,118 @@ def get_solapi_configuration_status() -> SolapiConfigurationResponse:
             os.getenv("SOLAPI_WEBHOOK_SECRET", "").strip()
         ),
         webhook_path="/fax/webhooks/solapi",
+    )
+
+
+@router.post("/solapi/sync-inbox", response_model=SolapiInboxSyncResponse)
+async def sync_solapi_inbox(
+    background_tasks: BackgroundTasks,
+    limit: int = Query(default=500, ge=1, le=500),
+) -> SolapiInboxSyncResponse:
+    try:
+        settings = SolapiSettings.from_environment()
+    except SolapiConfigurationError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+    def load_inbox() -> list[dict[str, object]]:
+        received_items: list[dict[str, object]] = []
+        start_key: str | None = None
+        with SolapiClient(settings) as client:
+            while len(received_items) < limit:
+                page = client.list_received_faxes(
+                    limit=min(100, limit - len(received_items)),
+                    start_key=start_key,
+                )
+                for raw_item in page.items:
+                    item: dict[str, object] = dict(raw_item)
+                    if not received_fax_document_url(item):
+                        received_fax_id = first_string(
+                            item,
+                            "receivedFaxId",
+                            "id",
+                            "_id",
+                        )
+                        if received_fax_id:
+                            try:
+                                detail = client.get_received_fax(received_fax_id)
+                            except SolapiApiError:
+                                detail = {}
+                            if isinstance(detail, dict):
+                                item.update(detail)
+                    received_items.append(item)
+                    if len(received_items) >= limit:
+                        break
+                if not page.next_key or page.next_key == start_key or not page.items:
+                    break
+                start_key = page.next_key
+        return received_items
+
+    try:
+        items = await run_in_threadpool(load_inbox)
+    except SolapiApiError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    added = 0
+    existing = 0
+    skipped = 0
+    downloads_queued = 0
+    for item in items:
+        created, document_url, provider_file_id = save_received_fax_event(item)
+        if not provider_file_id:
+            skipped += 1
+            continue
+        if not created:
+            existing += 1
+            stored_event = fax.get_fax_event_by_provider_file_id(provider_file_id)
+            if document_url and stored_event and not stored_event.document_path:
+                background_tasks.add_task(
+                    download_received_fax,
+                    document_url,
+                    provider_file_id,
+                )
+                downloads_queued += 1
+            continue
+        added += 1
+        if document_url:
+            background_tasks.add_task(
+                download_received_fax,
+                document_url,
+                provider_file_id,
+            )
+            downloads_queued += 1
+
+    return SolapiInboxSyncResponse(
+        scanned=len(items),
+        added=added,
+        existing=existing,
+        skipped=skipped,
+        downloads_queued=downloads_queued,
+    )
+
+
+@router.get("/events/{event_id}/document", response_class=FileResponse)
+def get_received_fax_document(event_id: int) -> FileResponse:
+    event = fax.get_fax_event(event_id)
+    if event is None or event.direction != fax.FaxDirection.incoming:
+        raise HTTPException(status_code=404, detail="수신 팩스를 찾지 못했습니다.")
+    if not event.document_path:
+        raise HTTPException(status_code=404, detail="저장된 팩스 문서가 없습니다.")
+
+    document_path = Path(event.document_path).resolve()
+    allowed_directory = RECEIVED_FAX_DIRECTORY.resolve()
+    if not document_path.is_relative_to(allowed_directory) or not document_path.is_file():
+        raise HTTPException(status_code=404, detail="저장된 팩스 문서가 없습니다.")
+    try:
+        document_path = ensure_received_fax_pdf(document_path)
+    except (OSError, UnidentifiedImageError, ValueError) as error:
+        raise HTTPException(
+            status_code=422,
+            detail="수신 팩스를 PDF로 변환하지 못했습니다.",
+        ) from error
+    return FileResponse(
+        document_path,
+        media_type="application/pdf",
+        filename=f"received-fax-{event.id}.pdf",
     )
 
 

@@ -1,4 +1,4 @@
-# (2026-11-30) @Gomchiiii SOLAPI 인증·실발송 요청 구성·수신 웹훅 보안과 상태 갱신을 네트워크 없이 검증하는 파일입니다.
+# (2026-11-30) @Gomchiiii SOLAPI 인증·송수신 동기화·TIFF PDF 변환을 네트워크 없이 검증하는 파일입니다.
 
 import base64
 import hashlib
@@ -6,16 +6,19 @@ import hmac
 import json
 import sqlite3
 import time
+from io import BytesIO
 
 import pytest
 
 import httpx
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app import fax, solapi_fax
 from app.main import app
 from app.solapi import (
     SolapiClient,
+    SolapiReceivedFaxPage,
     SolapiSendResult,
     SolapiSettings,
     build_authorization_header,
@@ -111,6 +114,39 @@ def test_reject_050_fax_recipient_before_network_request() -> None:
             b"%PDF-test",
             "letter.pdf",
         )
+
+
+def test_list_received_faxes_uses_cursor_and_read_authorization() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "list": [{"fileId": "F" * 32}],
+                "limit": 25,
+                "startKey": "before",
+                "nextKey": "after",
+            },
+        )
+
+    provider = SolapiClient(
+        SolapiSettings("key", "secret", "030309322146"),
+        http_client=httpx.Client(
+            base_url="https://api.solapi.com",
+            transport=httpx.MockTransport(handler),
+        ),
+    )
+
+    page = provider.list_received_faxes(limit=25, start_key="before")
+
+    assert page.items == [{"fileId": "F" * 32}]
+    assert page.next_key == "after"
+    assert requests[0].url.path == "/fax/v1/received-faxes"
+    assert requests[0].url.params["limit"] == "25"
+    assert requests[0].url.params["startKey"] == "before"
+    assert requests[0].headers["Authorization"].startswith("HMAC-SHA256")
 
 
 def make_signature(secret: str, body: bytes, timestamp: int) -> str:
@@ -219,6 +255,176 @@ def test_real_send_endpoint_connects_document_to_provider_without_network(
     assert response.json()["event"]["status"] == "queued"
     assert response.json()["provider_message_id"] == "M" * 32
     assert fax.list_fax_events()[0].provider_group_id == "G" * 32
+
+
+def test_sync_inbox_adds_new_faxes_and_deduplicates_existing_faxes(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setattr(fax, "FAX_DATABASE_PATH", tmp_path / "fax.db")
+    monkeypatch.setattr(
+        solapi_fax.SolapiSettings,
+        "from_environment",
+        classmethod(lambda cls: SolapiSettings("key", "secret", "030309322146")),
+    )
+    downloaded: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        solapi_fax,
+        "download_received_fax",
+        lambda url, file_id: downloaded.append((url, file_id)),
+    )
+
+    class FakeSolapiClient:
+        def __init__(self, settings: SolapiSettings) -> None:
+            self.settings = settings
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback) -> None:
+            return None
+
+        def list_received_faxes(
+            self,
+            *,
+            limit: int,
+            start_key: str | None,
+        ) -> SolapiReceivedFaxPage:
+            assert limit == 100
+            assert start_key is None
+            return SolapiReceivedFaxPage(
+                items=[
+                    {
+                        "receivedFaxId": "R" * 32,
+                        "fileId": "F" * 32,
+                        "url": "https://api.solapi.com/storage/v1/fax-files/one",
+                        "from": "0212345678",
+                        "pageCount": 2,
+                        "dateReceived": "2026-11-30T01:22:25.000Z",
+                    },
+                    {
+                        "receivedFaxId": "S" * 32,
+                        "fileId": "G" * 32,
+                        "senderNumber": "0312345678",
+                        "pages": "1",
+                        "receivedAt": "2026-11-30T02:22:25.000Z",
+                    },
+                ],
+                next_key=None,
+            )
+
+        def get_received_fax(self, received_fax_id: str) -> dict[str, object]:
+            assert received_fax_id == "S" * 32
+            return {
+                "downloadUrl": "https://api.solapi.com/storage/v1/fax-files/two"
+            }
+
+    monkeypatch.setattr(solapi_fax, "SolapiClient", FakeSolapiClient)
+
+    first = client.post("/fax/solapi/sync-inbox", params={"limit": 100})
+    second = client.post("/fax/solapi/sync-inbox", params={"limit": 100})
+
+    assert first.status_code == 200
+    assert first.json() == {
+        "scanned": 2,
+        "added": 2,
+        "existing": 0,
+        "skipped": 0,
+        "downloads_queued": 2,
+    }
+    assert second.status_code == 200
+    assert second.json()["added"] == 0
+    assert second.json()["existing"] == 2
+    assert len(fax.list_fax_events()) == 2
+    assert len(downloaded) == 4
+
+
+def test_received_fax_document_endpoint_serves_only_stored_incoming_file(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    incoming_directory = tmp_path / "incoming"
+    incoming_directory.mkdir()
+    document_path = incoming_directory / "received.pdf"
+    document_path.write_bytes(b"%PDF-received")
+    monkeypatch.setattr(fax, "FAX_DATABASE_PATH", tmp_path / "fax.db")
+    monkeypatch.setattr(solapi_fax, "RECEIVED_FAX_DIRECTORY", incoming_directory)
+    event_id = fax.save_fax_event(
+        direction=fax.FaxDirection.incoming,
+        remote_number="0212345678",
+        text="수신 팩스 1페이지",
+        event_status="received",
+        created_at=solapi_fax.parse_received_at(None),
+        provider_file_id="F" * 32,
+        document_path=str(document_path),
+    )
+
+    response = client.get(f"/fax/events/{event_id}/document")
+
+    assert response.status_code == 200
+    assert response.content == b"%PDF-received"
+    assert response.headers["content-type"] == "application/pdf"
+
+
+def test_received_tiff_is_converted_to_multipage_pdf_and_original_is_kept(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    incoming_directory = tmp_path / "incoming"
+    monkeypatch.setattr(solapi_fax, "RECEIVED_FAX_DIRECTORY", incoming_directory)
+    first_page = Image.new("1", (120, 80), color=1)
+    second_page = Image.new("1", (120, 80), color=0)
+    source = BytesIO()
+    first_page.save(
+        source,
+        format="TIFF",
+        save_all=True,
+        append_images=[second_page],
+        compression="group4",
+        dpi=(200, 200),
+    )
+
+    destination = solapi_fax.save_received_fax_document(
+        source.getvalue(),
+        "received-file",
+    )
+
+    assert destination.suffix == ".pdf"
+    assert destination.read_bytes().startswith(b"%PDF-")
+    assert (incoming_directory / "received-file.tif").read_bytes().startswith(
+        b"II*\x00"
+    )
+
+
+def test_document_endpoint_repairs_legacy_tiff_with_pdf_extension(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    incoming_directory = tmp_path / "incoming"
+    incoming_directory.mkdir()
+    legacy_path = incoming_directory / "legacy.pdf"
+    image = Image.new("1", (120, 80), color=1)
+    source = BytesIO()
+    image.save(source, format="TIFF", compression="group4", dpi=(200, 200))
+    legacy_path.write_bytes(source.getvalue())
+    monkeypatch.setattr(fax, "FAX_DATABASE_PATH", tmp_path / "fax.db")
+    monkeypatch.setattr(solapi_fax, "RECEIVED_FAX_DIRECTORY", incoming_directory)
+    event_id = fax.save_fax_event(
+        direction=fax.FaxDirection.incoming,
+        remote_number="0212345678",
+        text="수신 팩스 1페이지",
+        event_status="received",
+        created_at=solapi_fax.parse_received_at(None),
+        provider_file_id="legacy-file",
+        document_path=str(legacy_path),
+    )
+
+    response = client.get(f"/fax/events/{event_id}/document")
+
+    assert response.status_code == 200
+    assert response.content.startswith(b"%PDF-")
+    assert legacy_path.read_bytes().startswith(b"%PDF-")
+    assert legacy_path.with_suffix(".tif").read_bytes().startswith(b"II*\x00")
 
 
 def test_report_webhook_updates_outgoing_status(monkeypatch, tmp_path) -> None:

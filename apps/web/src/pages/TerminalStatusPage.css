@@ -1,5 +1,45 @@
 /* (2026-11-30) @Gomchiiii Mock과 SOLAPI 실팩스의 접수·처리·완료·실패 상태 스타일을 정의합니다. */
 
+.fax-sync-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+  padding: 16px 18px;
+  border: 1px solid #d6dfec;
+  border-radius: 8px;
+  background: #f7faff;
+}
+
+.fax-sync-toolbar div {
+  display: grid;
+  gap: 4px;
+}
+
+.fax-sync-toolbar p {
+  margin: 0;
+  color: #666;
+  font-size: 14px;
+}
+
+.fax-sync-toolbar button {
+  min-width: 132px;
+  padding: 10px 14px;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  border: 0;
+  border-radius: 6px;
+  background: #2556a3;
+  cursor: pointer;
+}
+
+.fax-sync-toolbar button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .fax-event-list {
   display: grid;
   gap: 14px;
@@ -69,4 +109,35 @@
   border: 1px solid #e3b5b5;
   border-radius: 6px;
   background: #fff4f4;
+}
+
+.fax-sync-success {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  color: #17633a;
+  border: 1px solid #b9ddc6;
+  border-radius: 6px;
+  background: #effaf3;
+}
+
+.fax-document-link {
+  width: fit-content;
+  color: #2556a3;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.fax-document-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .fax-sync-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .fax-sync-toolbar button {
+    width: 100%;
+  }
 }
