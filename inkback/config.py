@@ -22,6 +22,13 @@ OUT_DIR = ROOT / "out"
 GENERATE_MODEL = os.getenv("INKBACK_GENERATE_MODEL", "claude-opus-5-5")
 VERIFY_MODEL = os.getenv("INKBACK_VERIFY_MODEL", "claude-haiku-5-5")
 
+# 답장을 쓸 때 생각하는 깊이: low, medium, high, xhigh, max (높을수록 느리고 비싸다).
+# 지금 모델은 temperature를 받지 않아서, 답장 품질은 이 값과 지시문으로 조절한다.
+GENERATE_EFFORT = os.getenv("INKBACK_GENERATE_EFFORT", "high")
+
+# 답장 지시문 템플릿 (prompts/ 안의 파일 이름). 새 버전과 비교할 때 .env에서 바꾼다.
+PROMPT_TEMPLATE = os.getenv("INKBACK_PROMPT", "reply_v1.txt")
+
 
 def has_api_key() -> bool:
     """API 키가 설정되어 있는지 확인한다. 키 값 자체는 절대 출력하지 않는다."""

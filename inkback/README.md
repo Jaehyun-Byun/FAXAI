@@ -57,6 +57,23 @@ uv pip install --python .venv\Scripts\python.exe -r inkback\requirements.txt
 
 시험용 편지: `samples/letter_sample.jpg`
 
+### 1단계 시험: 직접 넣은 편지로 답장 받기
+
+1. `samples/letter_sample.jpg`로 새 실행을 만든다.
+2. **1. 자녀 편지 읽기**: **예시로 채우기**를 누르고, `text`를 시험할 편지로 고쳐 저장한다.
+3. **2. Persona 판정**: **이 단계 실행**
+4. **3. 기억 검색**: **예시로 채우기** (개발 2단계에서 진짜 검색으로 바뀐다)
+5. **4. Prompt 조립**: **이 단계 실행**을 누르면 `prompt.txt`가 생긴다. 화면에서 고쳐 저장해도 된다.
+6. **5. 답장 생성**: **이 단계 실행**을 누르면 `draft.json`에 답장이 생긴다. 20초 안팎 걸린다.
+
+답장을 바꾸는 곳 (코드보다 이쪽을 먼저 고친다)
+
+| 바꿀 것 | 위치 |
+|---|---|
+| 지시문 | `prompts/reply_v1.txt`. 새 버전은 `reply_v2.txt`로 만들고 `.env`에 `INKBACK_PROMPT=reply_v2.txt` |
+| 부모 정보, 말투 예시 | `data/parent.json`의 `voice`(호칭, 어미, 말버릇, 예시 문장), `life`(나이별 사는 곳, 하던 일) |
+| 생각 깊이 | `.env`의 `INKBACK_GENERATE_EFFORT` (low ~ max, 기본 high). 지금 모델은 temperature를 받지 않는다 |
+
 ## 단계 규칙
 
 모든 단계 파일(`steps/*.py`)은 같은 모양이다.
