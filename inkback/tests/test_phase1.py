@@ -31,7 +31,7 @@ def make_parent(tmp_path, monkeypatch, **changes):
 def make_run(tmp_path, memories=MEMORIES):
     """1~3단계 결과를 채운 실행 폴더를 만든다 (2단계 Persona는 실제로 돌린다)."""
     run_dir = tmp_path / "run"
-    run_dir.mkdir()
+    run_dir.mkdir(parents=True)
     (run_dir / "letter.json").write_text(json.dumps(LETTER, ensure_ascii=False), encoding="utf-8")
     persona.run(run_dir)
     (run_dir / "memories.json").write_text(json.dumps(memories, ensure_ascii=False), encoding="utf-8")
@@ -50,8 +50,19 @@ def test_prompt_memory_mode(tmp_path, monkeypatch):
     assert "[m_017] 25세, 은행 원서 6번 탈락, 막막함" in text
     assert LETTER["text"] in text
     assert "그 시절의 현재형" in text
-    assert "지금의 엄마에게 직접 물어보라고" in text  # 살아 계신 부모: 진짜 부모에게 잇는 P.S.
+    assert "P.S.에는 민지에게 묻는 질문 하나" in text
+    assert "1995년 이후에 일어날 일은 모른다" in text
     assert "{{" not in text and "{%" not in text and "\n\n\n" not in text
+
+
+def test_prompt_stays_in_that_era(tmp_path, monkeypatch):
+    """답장은 그 시절의 부모가 그 시절에서 보낸다. 지금의 부모나 가족에게 물어보라는 말은 없어야 한다."""
+    for death_age in (None, 58, 20):  # 살아 계심, 기억 모드에서 돌아가심, 가정 모드
+        make_parent(tmp_path, monkeypatch, death_age=death_age)
+        run_dir = make_run(tmp_path / str(death_age))
+        text = build_prompt.run(run_dir).read_text(encoding="utf-8")
+        assert "지금의 엄마" not in text
+        assert "가족에게" not in text
 
 
 def test_prompt_if_alive_mode(tmp_path, monkeypatch):
@@ -60,7 +71,6 @@ def test_prompt_if_alive_mode(tmp_path, monkeypatch):
 
     assert "20살에 세상을 떠났다" in text
     assert '"(해석)"' in text
-    assert "기억하는 가족에게 물어보라고" in text
 
 
 def test_prompt_without_cards(tmp_path, monkeypatch):
@@ -91,7 +101,7 @@ def use_fake_claude(monkeypatch, response):
 
 
 def test_generate_writes_draft(tmp_path, monkeypatch):
-    draft = generate.Draft(body="민지야, 나도 원서를 여섯 번 떨어졌어.", ps="그때 뭘로 버텼는지 물어봐", cited=["m_017"])
+    draft = generate.Draft(body="민지야, 나도 원서를 여섯 번 떨어졌어.", ps="너는 요즘 밥은 잘 챙겨 먹고 다니니?", cited=["m_017"])
     fake = use_fake_claude(monkeypatch, SimpleNamespace(stop_reason="end_turn", stop_details=None, parsed_output=draft))
     (tmp_path / "prompt.txt").write_text("[페르소나]\n...", encoding="utf-8")
 

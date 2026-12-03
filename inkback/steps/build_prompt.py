@@ -66,7 +66,6 @@ def run(run_dir: Path) -> Path:
         parent_age=persona["parent_age"],
         mode=persona["mode"],
         death_age=parent.get("death_age"),
-        alive=parent.get("death_age") is None,
         life=_life_at(parent, persona["parent_age"]),
         child=letter["child"],
         child_age=persona["child_age"],
