@@ -5,7 +5,15 @@
 
 재료
   Data_families(demo)/<id>_<이름>/    profile.json + voice.json + memories.json  ->  Family
+                                      (있으면) snapshots.json, people.json도 Family에 합친다
+                                      (있으면) hindsight.json -> Reflection, raw/index.json -> RawItem (기억 DB에만 들어간다)
+  Data_era/                           era_events.json -> EraEvent, era_terms.json -> EraTerm (모든 가족이 같이 쓴다)
   Sample_input_letters/<id>_<제목>.txt  머리말과 본문 (같은 이름의 사진이 있으면 사진 편지)  ->  LetterFile
+
+시간 규칙 (같은 나이 규칙)
+  부모 나이는 연도 차이로 센다: 1974년생의 23살은 1997년이다.
+  스냅샷의 as_of는 그 나이의 답장 시점이다. 그 부모는 as_of까지 일어난 일만 안다.
+  날짜를 다 모르는 일은 정밀도(date_precision)를 붙이고, 그 안에서 가장 그럴듯한 날을 occurred_on에 쓴다.
 
 실행 폴더 (out/runs/<실행 이름>/)
   부르는 쪽(simulate, studio, 서버)이 넣는 것: request.json, family.json, letter_in.txt 또는 fax_in.*
@@ -26,12 +34,32 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 import config
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
+Precision = Literal["day", "month", "season", "year"]  # 날짜를 어디까지 아나: 그날, 그달, 그 계절, 그해
+CardKind = Literal["사건", "일상", "사람", "물건", "장소", "노래", "말", "생각", "버릇"]
+ChildStage = Literal["태어나기 전", "배 속", "갓 태어남", "자라는 중"]  # 답장 시점에 자녀는 어디쯤 있나
 
 
 class Shape(BaseModel):
     """모든 모양의 바탕. 모르는 칸이 들어오면 오타로 보고 막는다."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+# 한국어 나이 읽기 (서명 "스물세 살의 엄마가"에 쓴다)
+_TENS = {1: "열", 2: "스물", 3: "서른", 4: "마흔", 5: "쉰", 6: "예순", 7: "일흔", 8: "여든", 9: "아흔"}
+_ONES = {1: "한", 2: "두", 3: "세", 4: "네", 5: "다섯", 6: "여섯", 7: "일곱", 8: "여덟", 9: "아홉"}
+
+
+def korean_age(age: int) -> str:
+    """23 -> "스물세", 20 -> "스무", 30 -> "서른". 1~99살만."""
+    if not 1 <= age <= 99:
+        raise ValueError(f"나이 {age}는 한국어 나이로 읽지 않는다 (1~99)")
+    tens, ones = divmod(age, 10)
+    if tens == 0:
+        return _ONES[ones]
+    if tens == 2 and ones == 0:
+        return "스무"
+    return _TENS[tens] + (_ONES[ones] if ones else "")
 
 
 # ---------------- 재료: 가족 (Data_families(demo)/<id>_<이름>/) ----------------
@@ -52,54 +80,203 @@ class LifeStage(Shape):
         return self
 
 
+class Phrase(Shape):
+    """나이 조건이 붙을 수 있는 한 줄 (말버릇, 성격). from_age 전의 부모에게는 아직 없는 것이다."""
+
+    text: str = Field(min_length=1)
+    from_age: int | None = Field(default=None, ge=0, le=130, description="몇 살부터인가. 비우면 언제나")
+    note: str = ""  # 나이를 어떻게 정했나 (추정이면 근거)
+
+    def known_at(self, age: int) -> bool:
+        return self.from_age is None or self.from_age <= age
+
+
 class Voice(Shape):
-    """말투 (voice.json): 답장의 호칭, 어미, 말버릇, 특징, 예시 문장."""
+    """말투 (voice.json): 답장의 호칭, 어미, 말버릇, 특징, 예시 문장.
+
+    아래 칸은 기억 DB와 다음 지시서가 쓴다 (지금의 reply_v1은 위의 다섯 칸만 쓴다).
+      signature   편지 끝 서명. {나이}에 "스물세" 같은 한국어 나이가 들어간다
+      phrases     말버릇. from_age가 있으면 그 나이부터 쓰는 말이다
+      style       문체 규칙
+      by_stage    답장 시점에 자녀가 어디쯤 있느냐(태어나기 전, 배 속, 갓 태어남, 자라는 중)에 따라 달라지는 태도
+      serious_about  특히 진지하게 답하는 고민
+    """
 
     address: str = Field(min_length=1, description='자녀를 부르는 말, 예: "민지야"')
     endings: list[str] = []
     habit: str = ""
     notes: str = ""
     samples: list[str] = []
+    signature: str = ""
+    phrases: list[Phrase] = []
+    style: list[str] = []
+    by_stage: dict[ChildStage, str] = {}
+    serious_about: list[str] = []
+
+    def sign(self, age: int) -> str:
+        """그 나이의 서명. signature가 "{나이} 살의 엄마가"면 23살은 "스물세 살의 엄마가"."""
+        return self.signature.replace("{나이}", korean_age(age)) if self.signature else ""
 
 
 class Card(Shape):
-    """기억 카드 한 장 (memories.json의 한 칸)."""
+    """기억 카드 한 장 (memories.json의 한 칸).
+
+    처음 네 칸만 있어도 된다 (Data_families(demo)/p01처럼). 날짜(occurred_on)가 있으면 답장 시점으로 거를 수 있고,
+    나머지 칸은 검색과 지시문을 더 자세하게 만든다.
+    """
 
     id: str = Field(min_length=1, description='카드 이름, 예: "m_017"')
-    age: int = Field(ge=0, le=130, description="그 일이 있었을 때 부모 나이")
+    age: int = Field(ge=0, le=130, description="그 일이 있었을 때 부모 나이 (연도 차이)")
     event: str = Field(min_length=1, description="무슨 일이 있었나 (한 줄)")
-    feeling: str = ""
+    feeling: str = ""  # 그때의 감정. 지금 돌아본 생각은 hindsight.json에
     source_date: date | None = None  # 서버 memory 칸과 같은 이름: 언제 남긴 기록인가
-    source_text: str = ""  # 서버 memory 칸과 같은 이름: 기록 원문
+    source_text: str = ""  # 서버 memory 칸과 같은 이름: 기록 원문 (raw/의 문장 그대로, 여러 문장이면 줄을 바꾼다)
+    occurred_on: date | None = None  # 일어난 날. 날짜를 다 모르면 정밀도 안에서 가장 그럴듯한 날
+    date_precision: Precision | None = None
+    date_note: str = ""  # 날짜를 어떻게 정했나
+    kind: CardKind = "사건"
+    detail: str = ""  # 장면이 보이게 한두 문장
+    people: list[str] = []  # people.json의 id
+    places: list[str] = []
+    objects: list[str] = []
+    era_events: list[str] = []  # Data_era/era_events.json의 id
+    tags: list[str] = []  # 편지 주제와 맞추는 말
+    importance: int = Field(default=3, ge=1, le=5)
+    visible_to_child: bool = True  # false면 답장에 쓰지 않는다
+
+    @model_validator(mode="after")
+    def _check(self):
+        if (self.occurred_on is None) != (self.date_precision is None):
+            raise ValueError(f"카드 {self.id}: occurred_on과 date_precision은 함께 쓴다")
+        return self
+
+
+class Snapshot(Shape):
+    """나이 스냅샷 (snapshots.json의 한 칸): 자녀가 이 나이에 편지를 쓰면, 부모는 as_of 날짜의 자신으로 답한다."""
+
+    age: int = Field(ge=0, le=130)
+    as_of: date = Field(description="답장 시점. 이날까지 일어난 일만 안다")
+    title: str = Field(min_length=1, description="그 순간 한 줄, 예: 지훈이를 낳고 엿새째")
+    home: str = ""
+    doing: str = ""
+    people_now: str = ""
+    child_stage: ChildStage
+    child_now: str = ""
+    money: str = ""
+    on_mind: list[str] = []  # 그때 마음에 걸린 것
+    holding_on: list[str] = []  # 그때 버티게 한 것
+    days: str = ""  # 그 무렵의 하루
+    writing_scene: str = ""  # 이 답장을 어디서 어떻게 쓰나
+    listening: list[str] = []
+    sources: list[str] = []  # 근거가 된 기억 카드 id
+
+
+class Role(Shape):
+    """사람과의 관계가 바뀌는 때. 예: 남자친구(1998-05) -> 남편(2000-04)."""
+
+    since: date | None = None  # 비우면 처음부터
+    role: str = Field(min_length=1)
+    to_child: str = ""  # 이 시기에 자녀에게 그 사람을 말할 때
+
+
+class Person(Shape):
+    """사람 (people.json의 한 칸). 답장 시점에 아직 만나지 않은 사람은 그 시절의 부모가 모른다."""
+
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    relation: str = Field(min_length=1)
+    called: str = ""  # 부모가 그 사람을 부르는 말
+    to_child: str = ""  # 자녀에게 그 사람을 말할 때: 외할머니, 네 아빠
+    first_met: date | None = None  # 처음 안 날. 비우면 태어날 때부터
+    first_met_precision: Precision | None = None
+    roles: list[Role] = []
+    about: str = ""  # 언제나 맞는 설명만. 시기가 있는 일은 기억 카드에
+
+    def known_on(self, day: date) -> bool:
+        return self.first_met is None or self.first_met <= day
+
+    def role_on(self, day: date) -> Role | None:
+        """그날의 관계. 아직 모르는 사람이면 None."""
+        if not self.known_on(day):
+            return None
+        current = [role for role in self.roles if role.since is None or role.since <= day]
+        return current[-1] if current else Role(role=self.relation, to_child=self.to_child)
 
 
 class Family(Shape):
     """가족 한 쌍: 답장을 쓰는 부모와 편지를 보내는 자녀.
 
-    Data_families(demo)/<id>_<이름>/ 폴더의 세 파일을 합친 모양이고,
+    Data_families(demo)/<id>_<이름>/ 폴더의 파일을 합친 모양이고,
     실행 폴더에는 그 순간의 사본(family.json)으로 들어간다.
+    profile.json의 칸과 voice(voice.json), memories(memories.json), snapshots(snapshots.json), people(people.json).
     """
 
     family_id: str = Field(min_length=1)
     parent_name: str = Field(min_length=1)
     relation: str = Field(min_length=1, description='자녀가 부모를 부르는 말, 예: "엄마"')
     parent_birth_date: date
+    parent_birth_precision: Precision = "day"  # 1974년생만 알면 "year" (나이는 연도 차이로 세므로 충분하다)
     death_age: int | None = Field(default=None, ge=0, le=130, description="돌아가셨으면 그때 나이, 살아 계시면 null")
     child_name: str = Field(min_length=1)
+    child_relation: str = ""  # 딸, 아들
     child_birth_date: date | None = None
+    child_birth_note: str = ""  # 생일을 어떻게 정했나
+    hometown: str = ""
+    education: str = ""
+    looks: str = ""
+    traits: list[Phrase] = []  # 성격과 버릇. from_age가 있으면 그 나이부터
     life: list[LifeStage] = []
     voice: Voice
     memories: list[Card] = []
+    snapshots: list[Snapshot] = []
+    people: list[Person] = []
 
     @model_validator(mode="after")
     def _check(self):
         if self.child_birth_date and self.child_birth_date <= self.parent_birth_date:
             raise ValueError("자녀 생일이 부모 생일보다 빠르다")
-        ids = [card.id for card in self.memories]
-        repeated = sorted({card_id for card_id in ids if ids.count(card_id) > 1})
-        if repeated:
-            raise ValueError(f"기억 카드 id가 겹친다: {', '.join(repeated)}")
+        for name, ids in (
+            ("기억 카드", [card.id for card in self.memories]),
+            ("사람", [person.id for person in self.people]),
+            ("스냅샷 나이", [str(snapshot.age) for snapshot in self.snapshots]),
+        ):
+            repeated = sorted({one for one in ids if ids.count(one) > 1})
+            if repeated:
+                raise ValueError(f"{name} id가 겹친다: {', '.join(repeated)}")
+        self._check_timeline()
         return self
+
+    def _check_timeline(self) -> None:
+        """나이와 날짜가 서로 맞는지, 스냅샷이 그 시점에 아는 카드만 근거로 삼는지 본다."""
+        born = self.parent_birth_date.year
+        for card in self.memories:
+            if card.occurred_on and card.occurred_on.year - born != card.age:
+                raise ValueError(
+                    f"카드 {card.id}: {card.occurred_on}이면 {card.occurred_on.year - born}살인데 age가 {card.age}다"
+                )
+        person_ids = {person.id for person in self.people}
+        if person_ids:
+            for card in self.memories:
+                unknown = [one for one in card.people if one not in person_ids]
+                if unknown:
+                    raise ValueError(f"카드 {card.id}: people.json에 없는 사람 {', '.join(unknown)}")
+        if not self.snapshots:
+            return
+        undated = [card.id for card in self.memories if card.occurred_on is None]
+        if undated:
+            raise ValueError(f"스냅샷이 있는 가족은 모든 카드에 날짜(occurred_on)가 있어야 한다: {', '.join(undated)}")
+        cards = {card.id: card for card in self.memories}
+        for snapshot in self.snapshots:
+            if snapshot.as_of.year - born != snapshot.age:
+                raise ValueError(f"스냅샷 {snapshot.age}살: as_of {snapshot.as_of}는 {snapshot.as_of.year - born}살이다")
+            for card_id in snapshot.sources:
+                card = cards.get(card_id)
+                if card is None:
+                    raise ValueError(f"스냅샷 {snapshot.age}살: 근거 카드 {card_id}가 없다")
+                if card.occurred_on > snapshot.as_of:
+                    raise ValueError(
+                        f"스냅샷 {snapshot.age}살: 근거 카드 {card_id}({card.occurred_on})는 as_of {snapshot.as_of}보다 뒤의 일이다"
+                    )
 
     def child_age_on(self, day: date) -> int | None:
         """그날 자녀의 만 나이. 자녀 생일을 모르면 None."""
@@ -107,6 +284,25 @@ class Family(Shape):
         if born is None:
             return None
         return day.year - born.year - ((day.month, day.day) < (born.month, born.day))
+
+    def snapshot_at(self, age: int) -> Snapshot | None:
+        """그 나이의 스냅샷. 없으면 None."""
+        return next((snapshot for snapshot in self.snapshots if snapshot.age == age), None)
+
+    def cards_known(self, *, as_of: date | None, parent_age: int) -> list[Card]:
+        """답장 시점의 부모가 아는 카드. as_of가 있으면 그날까지 일어난 카드, 없으면 그 나이까지의 카드.
+
+        자녀에게 보이지 않게 한 카드(visible_to_child false)는 뺀다.
+        """
+        if as_of is None:
+            known = [card for card in self.memories if card.age <= parent_age]
+        else:
+            known = [card for card in self.memories if card.occurred_on is not None and card.occurred_on <= as_of]
+        return [card for card in known if card.visible_to_child]
+
+    def people_known(self, day: date) -> list[Person]:
+        """그날 부모가 아는 사람."""
+        return [person for person in self.people if person.known_on(day)]
 
 
 # ---------------- 재료: 시험 편지 (Sample_input_letters/<id>_<제목>.txt) ----------------
@@ -128,6 +324,62 @@ class LetterFile(Shape):
         if not self.text and self.photo is None:
             raise ValueError("본문도 사진도 없다")
         return self
+
+
+# ---------------- 재료: 시대 자료 (Data_era/), 모든 가족이 같이 쓴다 ----------------
+
+
+class EraEvent(Shape):
+    """실제로 일어난 시대 사건 (era_events.json의 한 칸). 답장 시점 뒤의 사건은 그 시절의 부모가 모른다."""
+
+    id: str = Field(min_length=1, description='예: "imf_bailout"')
+    occurred_on: date
+    date_precision: Precision
+    title: str = Field(min_length=1)
+    detail: str = ""
+    kind: str = "사회"
+    tags: list[str] = []
+
+
+class EraTerm(Shape):
+    """시대 말과 물건 (era_terms.json의 한 칸): 언제부터 있었고(since), 언제부터 흔했나(common_from)."""
+
+    term: str = Field(min_length=1)
+    aliases: list[str] = []
+    kind: str = Field(min_length=1, description="기기, 서비스, 제도, 장소, 노래, 유행어")
+    since: date
+    since_precision: Precision
+    common_from: date | None = None
+    until: date | None = None  # 거의 쓰지 않게 된 때
+    note: str = ""
+    instead: str = ""  # 그 전에는 무엇을 썼나
+
+    def words(self) -> list[str]:
+        return [self.term, *self.aliases]
+
+
+# ---------------- 재료: 기억 DB에만 들어가는 것 (답장 지시문에는 넣지 않는다) ----------------
+
+
+class Reflection(Shape):
+    """지금 돌아본 생각 (hindsight.json의 한 칸). 그 시절의 부모는 모르는 생각이라 답장에 쓰지 않는다."""
+
+    id: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+    about_age_from: int | None = None
+    about_age_to: int | None = None
+    source_text: str = ""
+
+
+class RawItem(Shape):
+    """원문 한 건 (raw/index.json의 한 칸). 파일(raw/<file>)은 받은 그대로, 오타까지 둔다."""
+
+    id: str = Field(min_length=1)
+    file: str = Field(min_length=1)
+    kind: str = Field(min_length=1, description="페르소나 문서, 인터뷰, 일기, 사진 설명")
+    title: str = ""
+    collected_on: date | None = None
+    note: str = ""
 
 
 # ---------------- 실행 폴더: 부르는 쪽이 넣는 것 ----------------
@@ -175,6 +427,8 @@ class Persona(Shape):
     parent_age: int
     year: int
     mode: Literal["기억", "가정"]  # 가정: 자녀 나이가 부모가 산 나이를 넘어, 살아 있었다면을 그린다
+    as_of: date | None = None  # 답장 시점: 이날까지 일어난 일만 안다. 그 나이의 스냅샷이 없으면 비우고 그해 전체로 본다
+    moment: str = ""  # 그 순간 한 줄 (스냅샷의 title)
 
 
 class FoundCard(Card):

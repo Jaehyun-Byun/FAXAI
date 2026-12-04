@@ -51,11 +51,14 @@ def test_examples_fit_their_file():
 
 def test_unbuilt_steps_are_known():
     """아직 비어 있는 단계 목록. 단계를 새로 만들면 여기서 뺀다 (studio의 '미구현' 표시도 이 판정을 쓴다)."""
-    assert [step.STEP for step in ALL_STEPS if is_stub(step)] == [3, 6, 7]
+    assert [step.STEP for step in ALL_STEPS if is_stub(step)] == [6, 7]
 
 
 def test_stand_ins_are_known():
-    """대역이 있는 단계. 진짜 단계를 만들면 그 파일의 stand_in을 지우고 여기서 뺀다. 대역의 설명 첫 줄은 화면에 나온다."""
+    """대역이 있는 단계. 진짜 단계를 만들면 그 파일의 stand_in을 지우고 여기서 뺀다. 대역의 설명 첫 줄은 화면에 나온다.
+
+    3단계는 진짜가 있지만 대역을 남긴다: 기억 DB(Docker)가 없는 컴퓨터와 테스트에서는 대역이 돈다.
+    """
     with_stand_in = [step for step in ALL_STEPS if hasattr(step, "stand_in")]
     assert [step.STEP for step in with_stand_in] == [3, 6, 7]
     for step in with_stand_in:

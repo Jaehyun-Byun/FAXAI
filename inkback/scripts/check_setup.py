@@ -1,4 +1,4 @@
-# (2026-11-29) @Jaehyun-Byun 준비가 끝났는지 한 번에 점검하는 스크립트입니다. Python, 패키지, 재료(가족, 시험 편지), API 키, Claude 연결을 차례로 확인합니다.
+# (2026-11-29) @Jaehyun-Byun 준비가 끝났는지 한 번에 점검하는 스크립트입니다. Python, 패키지, 재료(가족, 시험 편지), API 키, 기억 DB, Claude 연결을 차례로 확인합니다.
 
 import importlib
 import sys
@@ -20,7 +20,9 @@ v = sys.version_info
 report(v >= (3, 12), "Python 3.12 이상", f"현재 {v.major}.{v.minor}.{v.micro}")
 
 # 2. 패키지 설치
-for pkg in ("anthropic", "dotenv", "pydantic", "jinja2", "pytest", "streamlit", "PIL"):
+# 뒤의 넷은 3단계 기억 검색용 (sentence_transformers는 torch를 함께 올려 몇 초 걸린다)
+for pkg in ("anthropic", "dotenv", "pydantic", "jinja2", "pytest", "streamlit", "PIL",
+            "psycopg", "pgvector", "sentence_transformers", "numpy"):  # fmt: skip
     try:
         mod = importlib.import_module(pkg)
         report(True, f"패키지 {pkg}", getattr(mod, "__version__", "설치됨"))
@@ -46,7 +48,34 @@ env_exists = (config.ROOT / ".env").exists()
 report(env_exists, ".env 파일", "있음" if env_exists else ".env.example을 복사해 .env를 만든다")
 report(config.has_api_key(), "ANTHROPIC_API_KEY", "설정됨" if config.has_api_key() else ".env에 키를 붙여 넣는다")
 
-# 5. Claude 연결 (키가 있을 때만, 짧은 요청 1번)
+# 5. 기억 DB (3단계 기억 검색). 설정이 없으면 3단계는 대역이 돌므로 실패로 치지 않는다
+import memory_store  # noqa: E402
+
+if not memory_store.configured():
+    print("[건너뜀] 기억 DB  (.env에 INKBACK_MEMORY_DB가 없어 3단계는 대역이 돈다. MEMORY_DB.md)")
+else:
+    try:
+        state = memory_store.status()
+        if not state["ready"]:
+            report(False, "기억 DB", "표가 없거나 스키마가 바뀌었다. python memory_store.py sync")
+        else:
+            in_db = {row["family_id"]: row for row in state["families"]}
+            stale = [
+                family_id
+                for family_id in materials_loader.list_families()
+                if family_id not in in_db
+                or not in_db[family_id]["same_as_files"]
+                or in_db[family_id]["embedded"] != in_db[family_id]["cards"]
+            ]
+            if stale:
+                report(False, "기억 DB", f"파일과 다른 가족 {', '.join(stale)}. python memory_store.py sync")
+            else:
+                filled = ", ".join(f"{row['family_id']} 카드 {row['cards']}장" for row in state["families"])
+                report(True, "기억 DB", f"{filled}, 시대 사건 {state['era'][0]}개")
+    except (ConnectionError, ValueError, OSError) as error:
+        report(False, "기억 DB", str(error))
+
+# 6. Claude 연결 (키가 있을 때만, 짧은 요청 1번)
 if config.has_api_key():
     import anthropic
 

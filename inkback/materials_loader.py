@@ -4,7 +4,10 @@
 재료 읽기
 
 Data_families(demo)/<id>_<이름>/     profile.json, voice.json, memories.json  ->  data_shapes.Family
+                                     있으면 snapshots.json(나이 스냅샷), people.json(사람)도 Family에 합친다
+                                     hindsight.json(지금 돌아본 생각), raw/(원문)는 기억 DB에만 들어간다
 Data_families(real)/<id>_<이름>/      진짜 가족. 모양은 같고 Git에 올라가지 않는다
+Data_era/                            era_events.json, era_terms.json  ->  data_shapes.EraEvent, EraTerm
 Sample_input_letters/<id>_<제목>.txt   머리말(family, age, avoid), --- 줄, 본문  ->  data_shapes.LetterFile
                                      같은 이름의 사진(<id>_<제목>.jpg 등)을 두면 손글씨 사진 편지가 되고, 본문은 사진 속 글의 정답이 된다
 
@@ -46,27 +49,63 @@ def list_families() -> list[str]:
     return list(family_folders())
 
 
-def load_family(family_id: str) -> data_shapes.Family:
-    """가족 폴더의 세 파일을 합치고 모양을 확인해 돌려준다."""
+def family_folder(family_id: str) -> Path:
+    """가족 id의 폴더. 없으면 있는 가족을 알려 주며 멈춘다."""
     folders = family_folders()
     if family_id not in folders:
         have = ", ".join(folders) or "없음"
         raise FileNotFoundError(f"가족 {family_id}이(가) 없다 (있는 가족: {have})")
-    folder = folders[family_id]
+    return folders[family_id]
+
+
+def load_family(family_id: str) -> data_shapes.Family:
+    """가족 폴더의 파일을 합치고 모양을 확인해 돌려준다."""
+    folder = family_folder(family_id)
     profile = _read_json(folder / "profile.json")
     if profile.get("family_id", family_id) != family_id:
         raise ValueError(f"{folder.name}/profile.json의 family_id가 폴더 이름과 다르다")
-    memories = folder / "memories.json"
     data = {
         **profile,
         "family_id": family_id,
         "voice": _read_json(folder / "voice.json"),
-        "memories": _read_json(memories) if memories.exists() else [],
+        "memories": _read_optional(folder / "memories.json"),
+        "snapshots": _read_optional(folder / "snapshots.json"),
+        "people": _read_optional(folder / "people.json"),
     }
     try:
         return data_shapes.Family.model_validate(data)
     except ValidationError as error:
-        raise ValueError(data_shapes.explain(f"Data_families(demo)/{folder.name}", error)) from None
+        raise ValueError(data_shapes.explain(f"{folder.parent.name}/{folder.name}", error)) from None
+
+
+def load_reflections(family_id: str) -> list[data_shapes.Reflection]:
+    """지금 돌아본 생각 (hindsight.json). 없으면 빈 목록. 답장 지시문에는 넣지 않고 기억 DB에만 보관한다."""
+    folder = family_folder(family_id)
+    return _validate_list(data_shapes.Reflection, _read_optional(folder / "hindsight.json"), f"{folder.name}/hindsight.json")
+
+
+def load_raw(family_id: str) -> list[tuple[data_shapes.RawItem, str]]:
+    """원문 목록 (raw/index.json)과 각 원문 파일의 글. 없으면 빈 목록."""
+    folder = family_folder(family_id) / "raw"
+    items = _validate_list(data_shapes.RawItem, _read_optional(folder / "index.json"), "raw/index.json")
+    found = []
+    for item in items:
+        path = folder / item.file
+        if not path.is_file():
+            raise FileNotFoundError(f"{folder.parent.name}/raw/{item.file}이(가) 없다 (raw/index.json의 {item.id})")
+        found.append((item, path.read_text(encoding="utf-8")))
+    return found
+
+
+def load_era() -> tuple[list[data_shapes.EraEvent], list[data_shapes.EraTerm]]:
+    """시대 사건과 시대 말 (Data_era/). 날짜 순으로 돌려준다."""
+    events = _validate_list(data_shapes.EraEvent, _read_optional(config.ERA_DIR / "era_events.json"), "era_events.json")
+    terms = _validate_list(data_shapes.EraTerm, _read_optional(config.ERA_DIR / "era_terms.json"), "era_terms.json")
+    for name, ids in (("시대 사건", [event.id for event in events]), ("시대 말", [term.term for term in terms])):
+        repeated = sorted({one for one in ids if ids.count(one) > 1})
+        if repeated:
+            raise ValueError(f"{name} 이름이 겹친다: {', '.join(repeated)}")
+    return sorted(events, key=lambda event: event.occurred_on), sorted(terms, key=lambda term: term.since)
 
 
 def family_label(family_id: str) -> str:
@@ -170,3 +209,15 @@ def _read_json(path: Path):
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
         raise ValueError(f"{path.parent.name}/{path.name}의 JSON 형식이 틀렸다 ({error.lineno}번째 줄): {error.msg}") from None
+
+
+def _read_optional(path: Path) -> list:
+    """있으면 읽고, 없으면 빈 목록 (memories.json, snapshots.json 같은 목록 파일)."""
+    return _read_json(path) if path.exists() else []
+
+
+def _validate_list(shape, items: list, name: str) -> list:
+    try:
+        return [shape.model_validate(item) for item in items]
+    except ValidationError as error:
+        raise ValueError(data_shapes.explain(name, error)) from None

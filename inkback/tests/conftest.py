@@ -1,6 +1,9 @@
 # (2026-11-29) @Jaehyun-Byun 테스트가 inkback 폴더의 모듈을 찾게 하고, 여러 테스트가 같이 쓰는 시험 재료(가족, 실행 폴더, 가짜 Claude)를 만드는 파일입니다.
 
+import json
+import os
 import sys
+import uuid
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,8 +13,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import claude_api  # noqa: E402
+import config  # noqa: E402,F401  (.env를 읽는다)
+import materials_loader  # noqa: E402
 import run_folder  # noqa: E402
 import data_shapes  # noqa: E402
+
+# 기억 DB 주소: .env를 읽은 직후에 잡아 둔다. 테스트마다 환경에서 빼므로(no_memory_db) memorydb만 이 값을 다시 넣는다
+MEMORY_DB = os.getenv("INKBACK_MEMORY_DB", "")
 
 # .env에 무엇이 있든 테스트는 같은 설정으로 돈다
 SETTINGS = data_shapes.Settings(reply_prompt="reply_v1.txt", effort="high")
@@ -42,10 +50,104 @@ def make_request(**changes) -> data_shapes.Request:
     return data_shapes.Request.model_validate({**data, **changes})
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "memorydb: 기억 DB(Docker)가 켜져 있어야 도는 테스트. 꺼져 있으면 건너뛴다")
+
+
 @pytest.fixture(autouse=True)
 def no_real_api_key(monkeypatch):
     """어떤 테스트도 진짜 API를 부르지 않게 .env의 키를 뺀다. 가짜 Claude가 필요하면 fake_claude를 쓴다."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_memory_db(monkeypatch):
+    """테스트는 기본으로 기억 DB 없이 돈다 (3단계는 대역). DB가 필요한 테스트는 memorydb를 쓴다."""
+    monkeypatch.delenv("INKBACK_MEMORY_DB", raising=False)
+    monkeypatch.delenv("INKBACK_MEMORY_SCHEMA", raising=False)
+
+
+@pytest.fixture(scope="session")
+def memory_db_problem() -> str:
+    """기억 DB에 접속할 수 없는 까닭 (되면 빈 글자). 꺼져 있으면 기다리는 데 몇 초씩 걸려서 테스트 실행마다 한 번만 본다."""
+    if not MEMORY_DB:
+        return "기억 DB 주소가 없다 (.env의 INKBACK_MEMORY_DB)"
+    try:
+        import psycopg
+    except ImportError:
+        return "psycopg가 없다 (pip install -r requirements.txt)"
+    try:
+        psycopg.connect(MEMORY_DB, connect_timeout=5).close()
+    except psycopg.OperationalError:
+        return "기억 DB에 접속하지 못했다. Docker Desktop을 켜고 python memory_store.py up을 한다"
+    return ""
+
+
+@pytest.fixture
+def memorydb(monkeypatch, memory_db_problem):
+    """임시 스키마 하나를 쓰는 기억 DB. 진짜 표(public)는 건드리지 않고 끝나면 스키마째 지운다.
+
+    임베딩은 내려받기 없는 가짜(HashEmbedder)로 바꾼다. DB가 꺼져 있거나 주소가 없으면 그 테스트는 건너뛴다.
+    """
+    import memory_store
+
+    if memory_db_problem:
+        pytest.skip(memory_db_problem)
+    schema = f"test_{uuid.uuid4().hex[:12]}"
+    monkeypatch.setenv("INKBACK_MEMORY_DB", MEMORY_DB)
+    monkeypatch.setenv("INKBACK_MEMORY_SCHEMA", schema)
+    fake = memory_store.HashEmbedder()
+    monkeypatch.setattr(memory_store, "default_embedder", lambda: fake)
+    yield memory_store
+    with memory_store.connect() as conn:
+        conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+        conn.commit()
+
+
+# 날짜가 있는 시험 가족: 1971년생 최은숙(엄마)과 1997-09-03에 태어난 아들 지훈.
+# 26살 답장 시점(1997-09-09)에는 두 달 뒤의 IMF(m_4)와 이듬해의 실직(m_5)을 모른다.
+DATED_FAMILY = {
+    "profile.json": {
+        "parent_name": "최은숙",
+        "relation": "엄마",
+        "parent_birth_date": "1971-01-01",
+        "parent_birth_precision": "year",
+        "child_name": "지훈",
+        "child_relation": "아들",
+        "child_birth_date": "1997-09-03",
+        "life": [{"age_from": 19, "age_to": 27, "place": "청주", "doing": "은행 창구 직원"}],
+    },
+    "voice.json": {"address": "지훈아", "signature": "{나이} 살의 엄마가"},
+    "memories.json": [
+        {"id": "m_1", "age": 19, "occurred_on": "1990-01-08", "date_precision": "day", "event": "은행 창구에 첫 출근했다", "importance": 4},
+        {"id": "m_2", "age": 26, "occurred_on": "1997-09-03", "date_precision": "day", "event": "지훈이를 낳았다", "importance": 5},
+        {"id": "m_3", "age": 26, "occurred_on": "1997-09-07", "date_precision": "season", "event": "TV의 기아자동차 위기 뉴스를 흘려들었다"},
+        {"id": "m_4", "age": 26, "occurred_on": "1997-11-21", "date_precision": "day", "event": "IMF가 터졌다. 은행이 흔들렸다", "importance": 5},
+        {"id": "m_5", "age": 27, "occurred_on": "1998-06-29", "date_precision": "day", "event": "은행이 퇴출되어 회사에서 잘렸다", "importance": 5},
+        {"id": "m_6", "age": 25, "occurred_on": "1996-04-14", "date_precision": "day", "event": "결혼식을 올렸다", "visible_to_child": False},
+    ],
+    "snapshots.json": [
+        {"age": 26, "as_of": "1997-09-09", "title": "지훈이를 낳고 엿새째", "child_stage": "갓 태어남", "sources": ["m_2", "m_3"]},
+        {"age": 27, "as_of": "1998-07-20", "title": "실직한 여름", "child_stage": "자라는 중", "sources": ["m_5"]},
+    ],
+}
+
+
+def write_family_folder(base: Path, folder: str = "t09_최은숙", files: dict | None = None) -> Path:
+    """가족 폴더를 파일로 만든다 (기본은 DATED_FAMILY). 이미 있으면 파일을 덮어쓴다."""
+    path = base / folder
+    path.mkdir(parents=True, exist_ok=True)
+    for name, data in (files or DATED_FAMILY).items():
+        (path / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def dated_family(tmp_path, monkeypatch):
+    """가족을 Data_families(demo)/ 대신 임시 폴더에서 읽게 하고, 그 안에 DATED_FAMILY(t09)를 만든다. 폴더를 돌려준다."""
+    base = tmp_path / "families"
+    monkeypatch.setattr(materials_loader, "FAMILY_DIRS", (base,))
+    return write_family_folder(base)
 
 
 @pytest.fixture

@@ -16,7 +16,13 @@ REPLY_PROMPTS_DIR = ROOT / "reply_prompts"  # 답장 지시서 (reply_v1.txt 등
 DEMO_FAMILIES_DIR = ROOT / "Data_families(demo)"  # 시험용 가족 (Git에 올라간다)
 REAL_FAMILIES_DIR = ROOT / "Data_families(real)"  # 진짜 가족. 모양은 Data_families(demo)/와 같고 Git에 올라가지 않는다
 SAMPLE_LETTERS_DIR = ROOT / "Sample_input_letters"  # 시험 편지 (글 편지, 같은 이름의 사진을 두면 손글씨 사진 편지)
+ERA_DIR = ROOT / "Data_era"  # 시대 사건과 시대 말 (모든 가족이 같이 쓴다)
 OUT_DIR = ROOT / "out"  # 실행 결과 (Git에 올라가지 않는다)
+
+# 기억 DB (3단계 기억 검색). .env의 INKBACK_MEMORY_DB에 주소가 있으면 DB에서 찾고, 없으면 대역이 돈다.
+# 주소는 memory_store.py가 쓸 때마다 읽는다 (테스트가 바꿔 끼울 수 있게). 자세한 것은 MEMORY_DB.md
+SCHEMA_FILE = ROOT / "memory_store_schema.sql"
+EMBED_MODEL = os.getenv("INKBACK_EMBED_MODEL", "BAAI/bge-m3")  # 처음 쓸 때 약 2.3GB를 내려받는다
 
 # 사용할 Claude 모델. .env에서 바꿀 수 있다.
 # GENERATE: 편지 읽기, 답장 쓰기 / VERIFY: 근거 검증 (가볍고 싼 모델)

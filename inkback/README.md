@@ -20,11 +20,11 @@ out/runs/<날짜-시각_편지_가족_지시서>/
   run.json                                       단계마다 결과, 걸린 시간, 토큰, 대역 여부 (자동 기록)
 ```
 
-아직 없는 단계(3 기억 검색, 6 근거 검증, 7 손글씨)는 **대역**이 자리를 지켜서 편지는 늘 끝까지 간다. 대역은 그 단계 파일 안에 있고, 진짜 단계가 완성되면 대역만 지운다.
+아직 없는 단계(6 근거 검증, 7 손글씨)는 **대역**이 자리를 지켜서 편지는 늘 끝까지 간다. 대역은 그 단계 파일 안에 있고, 진짜 단계가 완성되면 대역만 지운다. 3 기억 검색은 진짜가 있지만, 기억 DB가 없는 컴퓨터(와 테스트)를 위해 대역을 남겨 두었다.
 
 | 단계 | 대역이 하는 일 |
 |---|---|
-| 3 기억 검색 | 그 나이까지의 기억 카드를 가까운 나이부터 모두 넘긴다 (그 뒤의 일은 모른다) |
+| 3 기억 검색 | (`.env`에 기억 DB 주소가 없을 때만) 답장 시점까지의 기억 카드를 최근 것부터 12장 넘긴다. 편지 내용은 보지 않는다 |
 | 6 근거 검증 | 검증 없이 초안을 그대로 답장으로 넘긴다 |
 | 7 손글씨 렌더 | 편지 모양 글을 `reply.md`로 쓴다 (`letter.png` 대신) |
 
@@ -35,9 +35,12 @@ out/runs/<날짜-시각_편지_가족_지시서>/
 ```
 inkback/
 │  ── 재료: 사람이 쓰고 고친다 ──────────────────────────────
-├─ Data_families(demo)/    시험용 가족 (Memory Store 결과라고 가정한 가상 데이터)
-│    p01_박선영/              profile.json 부모 정보, voice.json 말투, memories.json 기억 카드
+├─ Data_families(demo)/    시험용 가족 (전처리를 거친 결과라고 가정한 가상 데이터)
+│    p01_박선영/              profile.json 부모 정보, voice.json 말투, memories.json 기억 카드 (나이만 있는 처음 모양)
+│    p02_김미정/, p03_이순영/  데모 페르소나. 위 셋에 더해 날짜가 붙은 카드, snapshots.json 나이마다 답장 시점,
+│                             people.json 만난 날과 관계, hindsight.json 지금 돌아본 생각, raw/ 원문
 ├─ Data_families(real)/    진짜 가족. 모양은 Data_families(demo)와 같고 Git에 올라가지 않는다
+├─ Data_era/               시대 사건(era_events.json)과 시대 말(era_terms.json). 모든 가족이 같이 쓴다
 ├─ Sample_input_letters/   자녀가 보냈다고 치는 시험 편지 (s01_취업.txt ...)와 손글씨 사진 (s05_사진.jpg)
 ├─ reply_prompts/          Claude에게 주는 답장 지시서 (reply_v1.txt)
 │
@@ -52,8 +55,8 @@ inkback/
 ├─ run_engine.py           엔진의 문. 실행 폴더 하나를 1~7단계로 끝까지 돌린다 (서버도 이걸 부른다)
 ├─ steps/                  단계 하나 = 파일 하나 (아직 없는 단계는 대역 포함)
 │    step1_read_child_letter.py     자녀 편지를 글자로 옮긴다 (손글씨 사진은 Claude가 읽는다)
-│    step2_decide_parent_age.py     몇 년도, 몇 살의 부모가 답할지 정한다
-│    step3_search_memories.py       그 나이의 기억 카드 중 편지와 비슷한 것을 찾는다
+│    step2_decide_parent_age.py     몇 년도, 몇 살, 어느 날(답장 시점)의 부모가 답할지 정한다
+│    step3_search_memories.py       답장 시점까지의 기억 카드 중 편지와 비슷한 것을 기억 DB에서 찾는다
 │    step4_build_prompt.py          부모 정보, 말투, 기억, 편지로 지시문을 만든다
 │    step5_write_reply.py           Claude가 부모 말투로 답장을 쓴다
 │    step6_check_facts.py           기억 카드에 없는 내용을 지운다
@@ -66,6 +69,12 @@ inkback/
 ├─ materials_loader.py     재료 폴더를 읽고, 시험 편지로 새 실행 폴더를 만든다
 ├─ reply_checks.py         답장 자동 점검 (분량, 호칭, P.S. 질문, 금지어, 기억 카드 수)
 ├─ config.py               경로, 모델, 기본 설정 (.env로 덮어쓴다)
+│
+│  ── 기억 DB: 3단계가 찾는 곳 (MEMORY_DB.md) ───────────────
+├─ memory_store.py         재료 파일을 DB에 넣고(sync), 답장 시점까지의 카드에서 찾는다(search). 명령줄 도구도 겸한다
+├─ memory_store_schema.sql 기억 DB의 표 (가족, 원문, 스냅샷, 사람, 말투, 기억 카드, 임베딩, 시대 자료)
+├─ docker-compose.yml      기억 DB(PostgreSQL + pgvector)를 Docker로 띄우는 설정
+├─ MEMORY_DB.md            기억 DB 설계 문서: 왜 날짜가 필요한가, 표, 페르소나를 넣은 방법, 찾는 원리
 │
 │  ── 확인 ─────────────────────────────────────────────────
 ├─ tests/                  약속 테스트와 단계별 테스트 (test_step1_... ~ test_step7_...)
@@ -85,10 +94,31 @@ uv pip install --python .venv\Scripts\python.exe -r inkback\requirements.txt
 1. [Anthropic Console](https://platform.claude.com)에서 API 키를 발급한다.
 2. `inkback\.env`를 열어 `ANTHROPIC_API_KEY=` 뒤에 붙여 넣는다. (`.env`는 Git에 올라가지 않는다.)
 
+## 기억 DB (3단계 기억 검색)
+
+답장은 그 나이의 부모가 쓰고, 그 부모는 **답장 시점까지 일어난 일만** 안다. 3단계는 그 날짜까지의 기억 카드 중에서 편지와 비슷한 5장을 기억 DB(Docker 안의 PostgreSQL + pgvector)에서 찾는다. 설계와 원리는 [MEMORY_DB.md](MEMORY_DB.md).
+
+처음 한 번 (Docker Desktop을 켜고, inkback 폴더에서):
+
+```powershell
+..\.venv\Scripts\python.exe memory_store.py up       # .env의 MEMORY_DB_PASSWORD로 DB를 켠다 (.env.example 참고)
+..\.venv\Scripts\python.exe memory_store.py sync     # 재료 파일을 DB에 넣고 카드마다 임베딩 (처음엔 bge-m3 약 2.3GB 내려받기)
+..\.venv\Scripts\python.exe memory_store.py status   # 가족별로 몇 개 들어갔나, 파일과 같은가
+```
+
+재료(`Data_families(...)/`, `Data_era/`)를 고치면 `sync`를 다시 한다 (바뀐 카드만 다시 임베딩). 들여다보기:
+
+```powershell
+..\.venv\Scripts\python.exe memory_store.py show p03 26                                    # 26살 답장 시점에 아는 것과 아직 모르는 것
+..\.venv\Scripts\python.exe memory_store.py search p03 26 "회사에서 잘릴까 봐 무서워"        # 편지와 비슷한 카드 5장
+```
+
+`.env`에 `INKBACK_MEMORY_DB`가 없으면 3단계는 대역으로 돌고, 나머지는 그대로 된다.
+
 ## 점검 (inkback 폴더에서)
 
 ```powershell
-..\.venv\Scripts\python.exe scripts\check_setup.py   # Python, 패키지, 재료, API 키, Claude 연결. 모두 [통과]면 끝
+..\.venv\Scripts\python.exe scripts\check_setup.py   # Python, 패키지, 재료, API 키, 기억 DB, Claude 연결. 모두 [통과]면 끝
 ```
 
 ## 시험하는 세 가지 방법
@@ -171,14 +201,16 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 ..\.venv\Scripts\python.exe -m pytest tests -q
 ```
 
-진짜 API는 부르지 않는다 (가짜 Claude와 가짜 모드를 쓰고, 테스트 동안 `.env`의 키도 뺀다). 커밋하기 전에 돌린다.
+진짜 API는 부르지 않는다 (가짜 Claude와 가짜 모드를 쓰고, 테스트 동안 `.env`의 키도 뺀다). 커밋하기 전에 돌린다. 기억 DB가 필요한 테스트(`memorydb` 표시)는 DB가 켜져 있을 때만 임시 스키마에서 돌고, 꺼져 있으면 건너뛴다.
 
 | 파일 | 지키는 것 |
 |---|---|
 | `test_contract.py` | 단계, 실행 폴더 파일, 재료가 약속을 지키는가. 시험 편지마다 (사진 편지는 사진으로도) 가짜 모드로 끝까지 가는가 |
 | `test_run_folder.py` | 실행 폴더 만들기, 모양 검사, `run.json` 기록, 대역 |
 | `test_materials_loader.py` | 가족 폴더와 시험 편지 읽기, 틀린 곳 알려 주기 |
-| `test_step1_read_child_letter.py` ~ `test_step7_render_handwriting.py` | 단계별 결정 (사진 바로 세우기와 줄이기, 같은 나이 규칙, 그 시절에서 쓰기, 그 나이 뒤의 카드 빼기, 서명 등) |
+| `test_step1_read_child_letter.py` ~ `test_step7_render_handwriting.py` | 단계별 결정 (사진 바로 세우기와 줄이기, 같은 나이 규칙과 답장 시점, 그 시절에서 쓰기, 답장 시점 뒤의 카드 빼기, 서명 등) |
+| `test_memory_data.py` | 데모 페르소나(p02, p03): 카드가 원문을 그대로 가리키는가, 답장 시점마다 뒤의 사건, 아직 안 만난 사람, 아직 없던 말이 새지 않는가 |
+| `test_memory_store.py` | 기억 DB: 넣기, 답장 시점으로 거르기, 바뀐 카드만 다시 임베딩, 파일과 다르면 멈추기 |
 | `test_run_engine.py` | 끝까지 가기, 멈추기, 이어서 돌리기, 다시 만들기, 명령줄 |
 | `test_reply_checks.py` | 자동 점검 |
 | `test_simulate.py` | simulate 명령 (가짜 모드, 지시서까지만, 직접 쓴 편지, 사진 편지 읽기와 정답 비교, 돈이 드는 실수 막기) |
@@ -197,15 +229,19 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 
 ### 가족: `Data_families(demo)/<id>_<이름>/`
 
-폴더 이름의 `_` 앞이 가족 id다 (`p01_박선영` → `p01`). 세 파일로 나눈다.
+폴더 이름의 `_` 앞이 가족 id다 (`p01_박선영` → `p01`). 앞의 세 파일은 꼭 있어야 하고, 나머지는 있으면 쓴다.
 
 | 파일 | 칸 |
 |---|---|
-| `profile.json` | `parent_name`, `relation`(자녀가 부르는 말), `parent_birth_date`, `death_age`(살아 계시면 `null`), `child_name`, `child_birth_date`, `life`(나이별 `age_from`, `age_to`, `place`, `doing`) |
-| `voice.json` | `address`(호칭), `endings`(어미), `habit`(말버릇), `notes`(특징), `samples`(예시 문장) |
-| `memories.json` | 기억 카드 목록: `id`, `age`, `event`, `feeling` (서버에서 오는 카드는 `source_date`, `source_text`도) |
+| `profile.json` | `parent_name`, `relation`(자녀가 부르는 말), `parent_birth_date`(와 `parent_birth_precision`), `death_age`(살아 계시면 `null`), `child_name`, `child_birth_date`, `life`(나이별 `age_from`, `age_to`, `place`, `doing`). 더 자세히: `hometown`, `education`, `looks`, `traits`(성격, `from_age`면 그 나이부터) |
+| `voice.json` | `address`(호칭), `endings`(어미), `habit`(말버릇), `notes`(특징), `samples`(예시 문장). 더 자세히: `signature`(서명), `phrases`(말버릇의 시작 나이), `style`, `by_stage`(자녀가 배 속, 갓 태어남일 때의 태도) |
+| `memories.json` | 기억 카드 목록: `id`, `age`, `event`, `feeling` (서버에서 오는 카드는 `source_date`, `source_text`도). 날짜를 붙이면 `occurred_on`, `date_precision`, 그 밖에 `detail`, `kind`, `people`, `era_events`, `tags`, `importance` |
+| `snapshots.json` | 나이마다 답장 시점(`as_of`)과 그날의 삶. 있으면 모든 카드에 날짜가 있어야 한다 |
+| `people.json` | 사람마다 처음 만난 날(`first_met`)과 시기별 관계(`roles`) |
+| `hindsight.json` | 지금 돌아본 생각. 기억 DB에만 넣고 답장 지시문에는 넣지 않는다 |
+| `raw/` | 전처리 전 원문과 목록(`index.json`). 고치지 않고 보관한다 |
 
-칸 이름은 서버(`services/api`)의 family, memory 표와 같다. 모르는 칸이 있으면 오타로 보고 어디가 틀렸는지 알려 준다.
+칸 이름은 서버(`services/api`)의 family, memory 표와 같다. 모르는 칸이 있으면 오타로 보고 어디가 틀렸는지 알려 준다. 칸마다 쓰는 법과 예시는 [MEMORY_DB.md](MEMORY_DB.md)의 3~5장.
 
 ### 시험 편지: `Sample_input_letters/<id>_<제목>.txt`
 
@@ -236,7 +272,9 @@ avoid: 휴대폰, 스마트폰
 | 지시문 | `reply_prompts/reply_v1.txt`. 새 버전은 `reply_v2.txt`로 만들고 `simulate.py --prompt v2`나 studio **설정**에서 고른다 |
 | 부모 정보, 나이별 삶 | `Data_families(demo)/<가족>/profile.json` |
 | 말투 | `Data_families(demo)/<가족>/voice.json` |
-| 기억 | `Data_families(demo)/<가족>/memories.json` |
+| 기억 | `Data_families(demo)/<가족>/memories.json`. 고친 뒤 `memory_store.py sync` |
+| 답장 시점과 그날의 삶 | `Data_families(demo)/<가족>/snapshots.json` |
+| 기억 검색 규칙 (몇 장, 점수 비율) | `memory_store.py`의 `TOP_K`, `POOL`, `WEIGHTS` |
 | 생각 깊이 | studio **설정** (low ~ max). 지금 모델은 temperature를 받지 않는다 |
 | 이번 실행만 | studio 맨 아래 **주문서와 가족 사본 고치기** |
 | 새 실행의 기본값 | `.env`의 `INKBACK_PROMPT`, `INKBACK_GENERATE_EFFORT` |
@@ -268,13 +306,13 @@ avoid: 휴대폰, 스마트폰
 
 ## 개발 순서
 
-지금: 1 프롬프트만으로 답장과 4 편지 읽기(손글씨 사진)까지 만들고, 뼈대(재료 폴더, 실행 폴더 약속, 모양 사전, 테스트)와 시뮬레이션(simulate, 가짜 모드, 대역, 점검, studio 편지 쓰기)을 갖췄다. 다음은 2 기억 검색.
+지금: 1 프롬프트만으로 답장, 4 편지 읽기(손글씨 사진), 2 기억 검색(기억 DB와 데모 페르소나 둘)까지 만들고, 뼈대(재료 폴더, 실행 폴더 약속, 모양 사전, 테스트)와 시뮬레이션(simulate, 가짜 모드, 대역, 점검, studio 편지 쓰기)을 갖췄다. 다음은 스냅샷을 쓰는 지시서 v2와 3 근거 검증.
 
 | 단계 | 만드는 것 | 완료 기준 |
 |---|---|---|
 | 0 준비 | 설치, API 키, 폴더 | `check_setup.py` 전부 통과 |
 | 1 프롬프트만으로 답장 | steps 2, 4, 5 | 직접 입력한 편지에 부모 말투 답장이 나온다 |
-| 2 기억 검색 | step 3 | 편지 주제가 바뀌면 뽑히는 카드도 바뀐다 |
+| 2 기억 검색 | step 3, 기억 DB | 편지 주제가 바뀌면 뽑히는 카드도 바뀌고, 답장 시점 뒤의 카드는 나오지 않는다 (2026-12-05 완료) |
 | 3 근거 검증 | step 6 | 일부러 넣은 지어낸 문장이 걸러진다 |
 | 4 편지 읽기 | step 1의 사진 편지 | 손편지 사진이 텍스트로 바뀐다 (2026-12-04 완료) |
 | 5 손글씨 렌더 | step 7 | `letter.png`, `fax_out.tiff`가 생긴다 |

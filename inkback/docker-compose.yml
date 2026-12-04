@@ -1,0 +1,35 @@
+# (2026-12-05) @Jaehyun-Byun 3단계 기억 검색이 쓰는 기억 DB(PostgreSQL + pgvector)를 Docker로 띄우는 설정 파일입니다. inkback 폴더에서 docker compose up -d로 켭니다.
+#
+# 켜기:   docker compose up -d       처음 한 번은 이미지(약 150MB)를 내려받는다
+# 상태:   docker compose ps          STATUS가 healthy면 준비 끝
+# 끄기:   docker compose stop        데이터는 남는다
+# 지우기: docker compose down -v     데이터까지 지운다. python memory_store.py sync로 다시 채운다
+#
+# 비밀번호는 .env의 MEMORY_DB_PASSWORD를 읽는다. 처음 켠 뒤에 바꾸면 접속이 안 되니, 바꾸려면 down -v로 지우고 다시 켠다.
+# 데이터는 Docker 볼륨(inkback_memory-db-data)에 남는다. 원본은 언제나 Data_families(...)/ 의 파일이고, DB는 검색용 사본이다.
+
+name: inkback
+
+services:
+  memory-db:
+    image: pgvector/pgvector:pg17
+    container_name: inkback-memory-db
+    environment:
+      POSTGRES_USER: inkback
+      POSTGRES_PASSWORD: ${MEMORY_DB_PASSWORD:?set MEMORY_DB_PASSWORD in inkback/.env first}
+      POSTGRES_DB: memory
+    ports:
+      # 이 컴퓨터에서만 접속한다. 5432는 다른 PostgreSQL과 겹칠 수 있어 5433을 쓴다
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - memory-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inkback -d memory"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Docker Desktop이 켜지면 DB도 같이 켜진다 (docker compose stop으로 끄면 다시 켤 때까지 꺼져 있다)
+    restart: unless-stopped
+
+volumes:
+  memory-db-data:
