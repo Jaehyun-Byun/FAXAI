@@ -64,7 +64,7 @@ def test_stand_ins_are_known():
 
 def test_families_load():
     family_ids = materials_loader.list_families()
-    assert family_ids, "demo_families/에 가족이 하나도 없다"
+    assert family_ids, "Data_families(demo)/에 가족이 하나도 없다"
     for family_id in family_ids:
         materials_loader.load_family(family_id)
 
@@ -72,13 +72,25 @@ def test_families_load():
 def test_letters_load_and_point_to_a_family():
     family_ids = set(materials_loader.list_families())
     paths = materials_loader.list_letters()
-    assert paths, "sample_letters/에 시험 편지가 하나도 없다"
+    assert paths, "Sample_input_letters/에 시험 편지가 하나도 없다"
     letter_ids = []
     for path in paths:
         letter = materials_loader.load_letter(path)
         assert letter.family_id in family_ids, f"{path.name}의 가족 {letter.family_id}이(가) 없다"
         letter_ids.append(letter.letter_id)
     assert len(letter_ids) == len(set(letter_ids)), f"편지 id가 겹친다: {letter_ids}"
+
+
+def test_photo_letters_reach_the_end(runs_dir):
+    """사진이 있는 시험 편지는 사진으로 넣어도 가짜 모드로 끝까지 간다 (1단계가 사진을 실제로 열어 본다)."""
+    letters = [materials_loader.load_letter(path) for path in materials_loader.list_letters()]
+    with_photo = [letter for letter in letters if letter.photo is not None]
+    assert with_photo, "Sample_input_letters/에 사진 편지가 없다"
+    for letter in with_photo:
+        run_dir = materials_loader.start_run(letter, settings=FAKE, photo=True)
+        stopped = [(step.NAME, result.message) for step, result in run_engine.run(run_dir) if result.status != "done"]
+        assert not stopped, (letter.letter_id, stopped)
+        assert run_folder.read(run_dir, "letter.json").method == "ocr"
 
 
 def test_every_letter_reaches_the_end(runs_dir):

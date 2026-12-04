@@ -41,7 +41,7 @@ def write_letter(base, name="s01_취업.txt", header="family: t01\nage: 25", bod
 
 @pytest.fixture
 def folders(tmp_path, monkeypatch):
-    """재료를 demo_families/, sample_letters/ 대신 임시 폴더에서 읽게 한다."""
+    """재료를 Data_families(demo)/, Sample_input_letters/ 대신 임시 폴더에서 읽게 한다."""
     families, letters = tmp_path / "families", tmp_path / "letters"
     families.mkdir()
     monkeypatch.setattr(materials_loader, "FAMILY_DIRS", (families,))
@@ -118,6 +118,17 @@ def test_find_letter_by_id(folders):
     assert materials_loader.find_letter("s01") == path
     with pytest.raises(FileNotFoundError, match="있는 편지: s01_취업"):
         materials_loader.find_letter("s99")
+
+
+def test_find_letter_by_photo_path(folders):
+    """사진 경로를 주면 같은 이름의 머리말 파일을 찾고, 없으면 만들라고 알린다."""
+    _, letters = folders
+    path = write_letter(letters, "s05_사진.txt")
+    (photo := letters / "s05_사진.jpg").write_bytes(b"fake")
+    assert materials_loader.find_letter(str(photo)) == path
+    (lonely := letters / "s06_혼자.jpg").write_bytes(b"fake")
+    with pytest.raises(FileNotFoundError, match="머리말 파일 s06_혼자.txt"):
+        materials_loader.find_letter(str(lonely))
 
 
 def test_start_run_from_letter(folders, runs_dir):

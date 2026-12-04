@@ -7,7 +7,7 @@
 
 코드 (simulate, studio)
   run_engine.run(run_dir)            결과가 없는 단계부터 끝까지
-  run_engine.run(run_dir, until=4)   4단계 지시문까지만 (API 비용 없음)
+  run_engine.run(run_dir, until=4)   4단계 지시문까지만 (글 편지는 API 비용 없음, 사진 편지는 1단계에서 Claude가 읽는다)
 
 터미널 (서버, 이어서 돌리기. inkback 폴더에서)
   python run_engine.py out/runs/<실행 이름>            이어서 돌린다 (결과가 있는 단계는 그대로 둔다)

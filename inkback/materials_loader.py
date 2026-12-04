@@ -1,11 +1,12 @@
-# (2026-12-04) @Jaehyun-Byun 사람이 쓰고 고치는 재료(demo_families/의 가족, sample_letters/의 시험 편지)를 읽어 정해 둔 모양으로 돌려주는 파일입니다.
+# (2026-12-04) @Jaehyun-Byun 사람이 쓰고 고치는 재료(Data_families(demo)/의 가족, Sample_input_letters/의 시험 편지)를 읽어 정해 둔 모양으로 돌려주는 파일입니다.
 
 """
 재료 읽기
 
-demo_families/<id>_<이름>/     profile.json, voice.json, memories.json  ->  data_shapes.Family
-real_families/<id>_<이름>/      진짜 가족. 모양은 같고 Git에 올라가지 않는다
-sample_letters/<id>_<제목>.txt   머리말(family, age, avoid), --- 줄, 본문  ->  data_shapes.LetterFile
+Data_families(demo)/<id>_<이름>/     profile.json, voice.json, memories.json  ->  data_shapes.Family
+Data_families(real)/<id>_<이름>/      진짜 가족. 모양은 같고 Git에 올라가지 않는다
+Sample_input_letters/<id>_<제목>.txt   머리말(family, age, avoid), --- 줄, 본문  ->  data_shapes.LetterFile
+                                     같은 이름의 사진(<id>_<제목>.jpg 등)을 두면 손글씨 사진 편지가 되고, 본문은 사진 속 글의 정답이 된다
 
 family_label()  화면과 터미널에 보일 가족 이름 한 줄
 start_run()     시험 편지 한 통으로 새 실행 폴더를 만든다 (simulate, studio가 쓴다)
@@ -65,7 +66,7 @@ def load_family(family_id: str) -> data_shapes.Family:
     try:
         return data_shapes.Family.model_validate(data)
     except ValidationError as error:
-        raise ValueError(data_shapes.explain(f"demo_families/{folder.name}", error)) from None
+        raise ValueError(data_shapes.explain(f"Data_families(demo)/{folder.name}", error)) from None
 
 
 def family_label(family_id: str) -> str:
@@ -78,16 +79,22 @@ def family_label(family_id: str) -> str:
 
 
 def list_letters() -> list[Path]:
-    """sample_letters/ 안의 시험 편지 파일(.txt) 목록."""
+    """Sample_input_letters/ 안의 시험 편지 파일(.txt) 목록."""
     if not config.SAMPLE_LETTERS_DIR.is_dir():
         return []
     return sorted(config.SAMPLE_LETTERS_DIR.glob("*.txt"))
 
 
 def find_letter(key: str) -> Path:
-    """파일 경로나 편지 id("s01")로 시험 편지 파일을 찾는다."""
-    if Path(key).is_file():
-        return Path(key)
+    """파일 경로나 편지 id("s01")로 시험 편지 파일을 찾는다. 사진 경로를 주면 같은 이름의 머리말 파일(.txt)을 찾는다."""
+    path = Path(key)
+    if path.is_file():
+        if path.suffix.lower() == ".txt":
+            return path
+        header = path.with_suffix(".txt")
+        if not header.is_file():
+            raise FileNotFoundError(f"{path.name}의 머리말 파일 {header.name}이(가) 없다 (family, age를 적어 같은 이름으로 만든다)")
+        return header
     matches = [path for path in list_letters() if path.stem.split("_", 1)[0] == key]
     if not matches:
         have = ", ".join(path.stem for path in list_letters()) or "없음"

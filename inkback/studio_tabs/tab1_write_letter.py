@@ -53,7 +53,7 @@ def show_reply(run_dir) -> None:
 st.title("편지 쓰기")
 family_ids = materials_loader.list_families()
 if not family_ids:
-    st.info("demo_families/에 가족이 없다")
+    st.info("Data_families(demo)/에 가족이 없다")
     st.stop()
 
 left, right = st.columns([2, 3], gap="large")

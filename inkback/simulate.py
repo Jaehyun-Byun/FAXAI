@@ -3,24 +3,33 @@
 """
 시뮬레이터: 한 줄로 돌리고 편지로 읽기 (inkback 폴더에서)
 
-python simulate.py s01                 시험 편지 한 통 (sample_letters/의 s01)
+python simulate.py s01                 시험 편지 한 통 (Sample_input_letters/의 s01)
 python simulate.py s01 s03             여러 통
-python simulate.py all                 sample_letters/ 전체
-python simulate.py s01 --dry           4단계 지시서까지만 만들고 보여 준다 (무료, 바로)
+python simulate.py all                 Sample_input_letters/ 전체
+python simulate.py s01 --dry           4단계 지시서까지만 만들고 보여 준다 (글 편지는 무료, 바로)
 python simulate.py s01 --fake          가짜 모드: Claude 대신 예시 답을 쓴다 (무료, 흐름 시험)
+python simulate.py s05 --photo --read  손글씨 사진을 1단계에서 읽기만 하고, 읽은 글을 정답과 맞춰 본다 (Claude 1번)
+python simulate.py s05 --photo         손글씨 사진으로 끝까지 (Claude 2번: 사진 읽기, 답장 쓰기)
 python simulate.py "엄마 나 잠이 안 와" --family p01 --age 25      직접 쓴 편지
+
+사진 편지: Sample_input_letters/에 머리말 파일(s06_내편지.txt)과 같은 이름의 사진(s06_내편지.jpg)을 둔다.
+머리말 파일의 --- 아래에 사진 속 글을 쳐 두면, 그 글을 정답 삼아 읽은 글과 맞춰 본다 (비워 둬도 된다).
 
 더 고르기: --age 자녀 나이, --prompt 지시서 (v1 또는 reply_v1.txt), --effort 생각 깊이
 실행 폴더는 out/runs/에 남는다. studio의 '단계 보기'에서 같은 실행을 열어 단계마다 볼 수 있다.
 """
 
 import argparse
+import difflib
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 from functools import partial
 from pathlib import Path
 from typing import get_args
 
+import claude_api
 import reply_checks
 import config
 import materials_loader
@@ -30,13 +39,27 @@ import data_shapes
 from steps import ALL_STEPS, step7_render_handwriting
 from steps import step2_decide_parent_age
 
+SHOW_DIFFS = 10  # 정답과 다른 곳을 몇 곳까지 보여 줄까
+
+
+@dataclass
+class Job:
+    """돌릴 편지 한 통."""
+
+    label: str  # 화면에 보일 이름, 예: "s05_사진 [사진]"
+    make: Callable[[], Path]  # 실행 폴더를 만드는 함수. 모든 확인이 끝난 뒤에 부른다
+    photo: bool = False  # 사진 편지인가 (1단계에서 Claude가 읽는다)
+    answer: str = ""  # 사진 속 글의 정답 (머리말 파일의 본문). 읽은 글과 맞춰 본다
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="편지를 엔진에 넣고 답장을 편지 모양으로 보여 준다")
     parser.add_argument("letters", nargs="+", metavar="편지", help="시험 편지 id(s01), all, 또는 --family와 함께 직접 쓴 편지")
     parser.add_argument("--family", metavar="ID", help="직접 쓴 편지를 받을 가족 (예: p01)")
     parser.add_argument("--age", type=int, metavar="N", help="자녀 나이 (시험 편지의 나이 대신)")
-    parser.add_argument("--dry", action="store_true", help="4단계 지시서까지만 만든다 (API 없음)")
+    parser.add_argument("--photo", action="store_true", help="시험 편지의 본문 대신 같은 이름의 손글씨 사진을 넣는다 (1단계에서 Claude가 읽는다)")
+    parser.add_argument("--read", action="store_true", help="1단계(편지 읽기)까지만: 읽은 글을 보여 주고 멈춘다")
+    parser.add_argument("--dry", action="store_true", help="4단계 지시서까지만 만든다 (글 편지는 API 없음)")
     parser.add_argument("--fake", action="store_true", help="가짜 모드: Claude 대신 예시 답을 쓴다 (API 없음)")
     parser.add_argument("--prompt", metavar="지시서", help="답장 지시서 (예: v1, reply_v1.txt)")
     parser.add_argument("--effort", choices=get_args(data_shapes.Effort), help="답장을 쓸 때 생각 깊이")
@@ -44,27 +67,45 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         settings = _settings(args)
-        if not (args.dry or args.fake or config.has_api_key()):
-            raise ValueError("API 키가 없다. --fake(가짜 모드)나 --dry(지시서까지만)로 돌리거나, inkback\\.env에 키를 넣는다")
         jobs = _jobs(args, settings)
+        _check_key(args, jobs)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")  # 터미널이 못 쓰는 글자가 답장에 있어도 멈추지 않게
+    until = 1 if args.read else 4 if args.dry else None
     stopped = []
-    for label, make in jobs:
-        run_dir = make()
-        print(_header(label, run_dir), flush=True)
-        results = run_engine.run(run_dir, until=4 if args.dry else None)
-        report, finished = _report(run_dir, results, dry=args.dry)
+    for job in jobs:
+        run_dir = job.make()
+        print(_header(job.label, run_dir), flush=True)
+        results = run_engine.run(run_dir, until=until)
+        report, finished = _report(run_dir, results, until=until, answer=job.answer)
         print(report + "\n", flush=True)
         if not finished:
-            stopped.append(label)
+            stopped.append(job.label)
 
     if len(jobs) > 1:
         print(f"{len(jobs)}통 중 {len(jobs) - len(stopped)}통 끝" + (f", 멈춤: {', '.join(stopped)}" if stopped else ""))
     return 1 if stopped else 0
+
+
+def compare_reading(read: str, answer: str) -> tuple[int, list[str]]:
+    """사진에서 읽은 글을 정답과 글자 단위로 맞춰 본다. 띄어쓰기와 줄바꿈은 빼고 본다.
+
+    (같은 정도 0~100, 다른 곳 목록)을 돌려준다. 다른 곳은 '정답 "잠" → 읽은 글 "감"'처럼 적는다.
+    """
+    want, got = "".join(answer.split()), "".join(read.split())
+    matcher = difflib.SequenceMatcher(None, want, got, autojunk=False)
+    diffs = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        if i1 == i2:
+            diffs.append(f'정답에 없는 "{got[j1:j2]}"')
+        else:
+            diffs.append(f'정답 "{want[i1:i2]}" → 읽은 글 ' + (f'"{got[j1:j2]}"' if j1 < j2 else "(빠짐)"))
+    return int(matcher.ratio() * 100), diffs
 
 
 def _settings(args) -> data_shapes.Settings:
@@ -81,22 +122,51 @@ def _settings(args) -> data_shapes.Settings:
     return data_shapes.Settings(**values)
 
 
-def _jobs(args, settings: data_shapes.Settings) -> list[tuple[str, partial]]:
-    """돌릴 편지마다 (이름, 실행 폴더를 만드는 함수). 틀린 id는 아무것도 만들기 전에 알린다."""
+def _jobs(args, settings: data_shapes.Settings) -> list[Job]:
+    """돌릴 편지 목록. 틀린 id나 없는 사진은 실행 폴더를 하나도 만들기 전에 알린다."""
     if args.family:
+        if args.photo:
+            raise ValueError("--photo는 시험 편지에만 쓴다. 사진은 Sample_input_letters/에 머리말 파일(.txt)과 같은 이름으로 넣는다")
         family = materials_loader.load_family(args.family)
         age = args.age or family.child_age_on(date.today())
         if age is None:
             raise ValueError(f"가족 {args.family}의 자녀 생일이 없다. --age를 준다")
         request = data_shapes.Request(family_id=family.family_id, child_age=age, source="sim", settings=settings)
-        return [("직접 쓴 편지", partial(run_folder.create, request, family, letter_text=" ".join(args.letters)))]
+        return [Job("직접 쓴 편지", partial(run_folder.create, request, family, letter_text=" ".join(args.letters)))]
 
-    paths = materials_loader.list_letters() if args.letters == ["all"] else [materials_loader.find_letter(key) for key in args.letters]
-    letters = [materials_loader.load_letter(path) for path in paths]
-    return [
-        (path.stem, partial(materials_loader.start_run, letter, child_age=args.age, settings=settings, source="sim"))
-        for path, letter in zip(paths, letters)
-    ]
+    every = args.letters == ["all"]
+    paths = materials_loader.list_letters() if every else [materials_loader.find_letter(key) for key in args.letters]
+    jobs = []
+    for path in paths:
+        letter = materials_loader.load_letter(path)
+        photo = args.photo or not letter.text  # 본문 없이 사진만 둔 편지는 늘 사진으로
+        if photo and letter.photo is None:
+            if every:
+                continue  # all --photo: 사진이 있는 편지만 돌린다
+            kinds = ", ".join(suffix.lstrip(".") for suffix in data_shapes.FAX_SUFFIXES)
+            raise ValueError(
+                f"{path.stem}에는 사진이 없다. Sample_input_letters/에 {path.stem}.jpg처럼 같은 이름으로 넣는다 "
+                f"({kinds} 파일. 아이폰의 HEIC 사진은 JPG로 바꿔 넣는다)"
+            )
+        make = partial(materials_loader.start_run, letter, child_age=args.age, settings=settings, photo=photo, source="sim")
+        label = f"{path.stem} [사진]" if photo else path.stem
+        jobs.append(Job(label, make, photo=photo, answer=letter.text if photo else ""))
+    if not jobs:
+        raise ValueError("사진이 있는 시험 편지가 없다")
+    return jobs
+
+
+def _check_key(args, jobs: list[Job]) -> None:
+    """진짜 Claude를 부를 일이 있는데 API 키가 없으면, 실행 폴더를 만들기 전에 멈춘다."""
+    if args.fake or config.has_api_key():
+        return
+    if any(job.photo for job in jobs):
+        raise ValueError(
+            "API 키가 없다. 사진 편지는 1단계에서 Claude가 읽으므로 키가 필요하다. "
+            "--fake(가짜 모드)로 흐름만 보거나, inkback\\.env에 키를 넣는다"
+        )
+    if not (args.dry or args.read):
+        raise ValueError("API 키가 없다. --fake(가짜 모드)나 --dry(지시서까지만)로 돌리거나, inkback\\.env에 키를 넣는다")
 
 
 def _header(label: str, run_dir: Path) -> str:
@@ -108,8 +178,8 @@ def _header(label: str, run_dir: Path) -> str:
     return f"━━ {label} → {family.family_id} {family.parent_name} ({who})"
 
 
-def _report(run_dir: Path, results: list, *, dry: bool) -> tuple[str, bool]:
-    """답장(또는 지시서, 멈춘 까닭), 점검, 기록, 저장 위치를 묶는다. 끝까지 갔는지도 돌려준다."""
+def _report(run_dir: Path, results: list, *, until: int | None, answer: str = "") -> tuple[str, bool]:
+    """답장(또는 읽은 글, 지시서, 멈춘 까닭), 점검, 기록, 저장 위치를 묶는다. 끝까지 갔는지도 돌려준다."""
     stopped = next(((step, result) for step, result in results if result.status != "done"), None)
     lines = []
     if stopped:
@@ -118,12 +188,65 @@ def _report(run_dir: Path, results: list, *, dry: bool) -> tuple[str, bool]:
         lines.append(f"멈춤  [{step.STEP}/{len(ALL_STEPS)}] {step.NAME}: {why}")
         if result.status == "error":
             lines.append(result.message.rstrip())
-    elif dry:
+    elif until == 1:
+        lines += _reading(run_dir, answer)
+    elif until == 4:
         lines.append(run_folder.read(run_dir, "prompt.txt").rstrip())
     else:
         lines += [step7_render_handwriting.compose(run_dir), "", "점검  " + reply_checks.line(reply_checks.check(run_dir))]
-    lines += ["기록  " + run_folder.summary(run_dir), f"저장  {run_dir}"]
+    if not stopped and until != 1 and (note := _photo_note(run_dir, answer)):
+        lines.append(note)
+    record = _read_record(run_dir) if until == 1 else run_folder.summary(run_dir)
+    lines += ["기록  " + record, f"저장  {run_dir}"]
     return "\n".join(lines), stopped is None
+
+
+def _reading(run_dir: Path, answer: str) -> list[str]:
+    """1단계 결과를 사람이 읽기 좋게: 읽은 글, 읽기 어려운 곳, 정답과 맞춰 본 결과."""
+    letter = run_folder.read(run_dir, "letter.json")
+    source = run_folder.find(run_dir, "letter_in.txt|fax_in.*")
+    lines = [f"읽은 글  {source.name}을(를) 글자로 옮겨 letter.json에 남겼다"]
+    lines += [f"  │ {line}".rstrip() for line in letter.text.splitlines()]
+    if letter.method != "ocr":
+        return lines
+    lines.append(f"읽기 어려운 곳  {len(letter.unclear)}곳" if letter.unclear else "읽기 어려운 곳  없음")
+    lines += [f"  - {spot}" for spot in letter.unclear]
+    if not answer:
+        lines.append("정답과 비교  건너뜀 (머리말 파일의 --- 아래에 사진 속 글을 쳐 두면 맞춰 본다)")
+        return lines
+    score, diffs = compare_reading(letter.text, answer)
+    lines.append(f"정답과 비교  글자 {score}% 같다 (띄어쓰기, 줄바꿈은 빼고 비교)" + (f", 다른 곳 {len(diffs)}곳" if diffs else ""))
+    lines += [f"  - {diff}" for diff in diffs[:SHOW_DIFFS]]
+    if len(diffs) > SHOW_DIFFS:
+        lines.append(f"  - 그 밖에 {len(diffs) - SHOW_DIFFS}곳")
+    return lines
+
+
+def _photo_note(run_dir: Path, answer: str) -> str:
+    """사진 편지를 끝까지(또는 지시서까지) 돌렸으면 한 줄: "사진  읽기 어려운 곳 없음, 정답과 글자 97% 같다"."""
+    letter = run_folder.read(run_dir, "letter.json")
+    if letter.method != "ocr":
+        return ""
+    parts = [f"읽기 어려운 곳 {len(letter.unclear)}곳" if letter.unclear else "읽기 어려운 곳 없음"]
+    if answer:
+        parts.append(f"정답과 글자 {compare_reading(letter.text, answer)[0]}% 같다")
+    return "사진  " + ", ".join(parts)
+
+
+def _read_record(run_dir: Path) -> str:
+    """1단계만 돌렸을 때의 기록: "6.2초, 모델 claude-opus-5-5, 토큰 입력 4,812 + 출력 391"."""
+    entry = run_folder.read(run_dir, "run.json").steps.get("1")
+    if entry is None:
+        return "기록 없음"
+    parts = [f"{entry.seconds:.1f}초"]
+    for call in entry.calls:
+        if call.model == claude_api.FAKE_MODEL:
+            parts.append("가짜 모드 (사진을 실제로 읽지 않고 예시 글을 돌려줬다)")
+        else:
+            parts.append(f"모델 {call.model}, 토큰 입력 {call.input_tokens:,} + 출력 {call.output_tokens:,}")
+    if not entry.calls:
+        parts.append("Claude를 부르지 않았다")
+    return ", ".join(parts)
 
 
 if __name__ == "__main__":

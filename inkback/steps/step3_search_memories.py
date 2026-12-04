@@ -23,7 +23,7 @@ INPUTS = ("family.json", "letter.json", "persona.json")
 OUTPUT = "memories.json"
 PHASE = 2  # 개발 몇 단계에서 만드는지
 
-# 아직 없는 단계를 대신할 결과 예시 (studio의 "예시로 채우기"). demo_families/p01_박선영의 카드다
+# 아직 없는 단계를 대신할 결과 예시 (studio의 "예시로 채우기"). Data_families(demo)/p01_박선영의 카드다
 EXAMPLE = {
     "method": "예시 (나이 23~27 카드 중 편지와 비슷한 순)",
     "top_k": [

@@ -4,8 +4,8 @@
 파일 모양 사전
 
 재료
-  demo_families/<id>_<이름>/    profile.json + voice.json + memories.json  ->  Family
-  sample_letters/<id>_<제목>.txt  머리말과 본문 (같은 이름의 사진이 있으면 사진 편지)  ->  LetterFile
+  Data_families(demo)/<id>_<이름>/    profile.json + voice.json + memories.json  ->  Family
+  Sample_input_letters/<id>_<제목>.txt  머리말과 본문 (같은 이름의 사진이 있으면 사진 편지)  ->  LetterFile
 
 실행 폴더 (out/runs/<실행 이름>/)
   부르는 쪽(simulate, studio, 서버)이 넣는 것: request.json, family.json, letter_in.txt 또는 fax_in.*
@@ -34,7 +34,7 @@ class Shape(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-# ---------------- 재료: 가족 (demo_families/<id>_<이름>/) ----------------
+# ---------------- 재료: 가족 (Data_families(demo)/<id>_<이름>/) ----------------
 
 
 class LifeStage(Shape):
@@ -76,7 +76,7 @@ class Card(Shape):
 class Family(Shape):
     """가족 한 쌍: 답장을 쓰는 부모와 편지를 보내는 자녀.
 
-    demo_families/<id>_<이름>/ 폴더의 세 파일을 합친 모양이고,
+    Data_families(demo)/<id>_<이름>/ 폴더의 세 파일을 합친 모양이고,
     실행 폴더에는 그 순간의 사본(family.json)으로 들어간다.
     """
 
@@ -109,7 +109,7 @@ class Family(Shape):
         return day.year - born.year - ((day.month, day.day) < (born.month, born.day))
 
 
-# ---------------- 재료: 시험 편지 (sample_letters/<id>_<제목>.txt) ----------------
+# ---------------- 재료: 시험 편지 (Sample_input_letters/<id>_<제목>.txt) ----------------
 
 
 class LetterFile(Shape):
@@ -163,6 +163,7 @@ class Letter(Shape):
 
     text: str = Field(min_length=1)
     method: Literal["typed", "ocr"] = "typed"  # 글로 받았나, 사진에서 읽었나
+    unclear: list[str] = []  # 사진에서 읽기 어려웠던 곳 (글로 받은 편지는 비어 있다)
 
 
 class Persona(Shape):

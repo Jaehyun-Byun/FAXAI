@@ -48,7 +48,7 @@ def new_run_form() -> None:
         if source == "시험 편지":
             paths = materials_loader.list_letters()
             if not paths:
-                st.info("sample_letters/에 시험 편지가 없다")
+                st.info("Sample_input_letters/에 시험 편지가 없다")
                 return
             letter = materials_loader.load_letter(st.selectbox("시험 편지", paths, format_func=lambda path: path.stem))
             family = materials_loader.load_family(letter.family_id)
@@ -57,7 +57,7 @@ def new_run_form() -> None:
         else:
             family_ids = materials_loader.list_families()
             if not family_ids:
-                st.info("demo_families/에 가족이 없다")
+                st.info("Data_families(demo)/에 가족이 없다")
                 return
             family = materials_loader.load_family(st.selectbox("가족", family_ids, format_func=materials_loader.family_label))
             age = family.child_age_on(date.today()) or 25
@@ -264,7 +264,7 @@ for step in ALL_STEPS:
         show_result(step)
 
 with st.expander("이 실행의 주문서와 가족 사본 고치기 (request.json, family.json)"):
-    st.caption("이 실행에서만 바뀐다. demo_families/의 원본은 그대로다.")
+    st.caption("이 실행에서만 바뀐다. Data_families(demo)/의 원본은 그대로다.")
     for name in ("request.json", "family.json"):
         if (run_dir / name).exists():
             edit_file(run_dir / name, name, deletable=False)

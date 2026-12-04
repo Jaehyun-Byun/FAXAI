@@ -1,5 +1,7 @@
 # (2026-12-04) @Jaehyun-Byun 실행 폴더 약속(만들기, 모양 검사, 단계 기록)이 지켜지는지 확인하는 테스트입니다.
 
+from types import SimpleNamespace
+
 import pytest
 
 import run_folder
@@ -80,13 +82,18 @@ def test_missing_input_is_reported(new_run):
     assert "앞 단계를 먼저 실행한다" in result.message
 
 
-def test_not_built_step_is_reported(runs_dir):
-    """대역이 없는 빈자리(사진 편지 읽기)는 미구현으로 멈춘다."""
-    run_dir = run_folder.create(make_request(), make_family(), fax=("편지.jpg", b"fake"))
-    result = run_folder.run_step(step1_read_child_letter, run_dir)
+def test_not_built_step_is_reported(new_run):
+    """대역이 없는 빈자리는 미구현으로 멈추고, 까닭이 run.json에 남는다."""
+
+    def run(run_dir):
+        raise NotImplementedError("개발 9단계에서 만든다")
+
+    empty_seat = SimpleNamespace(STEP=9, NAME="빈자리", INPUTS=(), run=run)
+    run_dir = new_run()
+    result = run_folder.run_step(empty_seat, run_dir)
     assert result.status == "not_built"
-    assert "개발 4단계" in result.message
-    assert run_folder.read(run_dir, "run.json").steps["1"].status == "not_built"
+    assert "개발 9단계" in result.message
+    assert run_folder.read(run_dir, "run.json").steps["9"].status == "not_built"
 
 
 def test_stand_in_takes_the_empty_seat(new_run):

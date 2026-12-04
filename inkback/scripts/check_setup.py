@@ -20,14 +20,14 @@ v = sys.version_info
 report(v >= (3, 12), "Python 3.12 이상", f"현재 {v.major}.{v.minor}.{v.micro}")
 
 # 2. 패키지 설치
-for pkg in ("anthropic", "dotenv", "pydantic", "jinja2", "pytest", "streamlit"):
+for pkg in ("anthropic", "dotenv", "pydantic", "jinja2", "pytest", "streamlit", "PIL"):
     try:
         mod = importlib.import_module(pkg)
         report(True, f"패키지 {pkg}", getattr(mod, "__version__", "설치됨"))
     except ImportError:
         report(False, f"패키지 {pkg}", "requirements.txt로 설치 필요")
 
-# 3. 재료 (demo_families/, real_families/, sample_letters/): 모양이 틀린 파일이 있으면 어디가 틀렸는지 보여 준다
+# 3. 재료 (Data_families(demo)/, Data_families(real)/, Sample_input_letters/): 모양이 틀린 파일이 있으면 어디가 틀렸는지 보여 준다
 import config  # noqa: E402
 import materials_loader  # noqa: E402
 

@@ -13,9 +13,9 @@ load_dotenv(ROOT / ".env", override=True)
 
 # 폴더 위치
 REPLY_PROMPTS_DIR = ROOT / "reply_prompts"  # 답장 지시서 (reply_v1.txt 등)
-DEMO_FAMILIES_DIR = ROOT / "demo_families"  # 시험용 가족 (Git에 올라간다)
-REAL_FAMILIES_DIR = ROOT / "real_families"  # 진짜 가족. 모양은 demo_families/와 같고 Git에 올라가지 않는다
-SAMPLE_LETTERS_DIR = ROOT / "sample_letters"  # 시험 편지
+DEMO_FAMILIES_DIR = ROOT / "Data_families(demo)"  # 시험용 가족 (Git에 올라간다)
+REAL_FAMILIES_DIR = ROOT / "Data_families(real)"  # 진짜 가족. 모양은 Data_families(demo)/와 같고 Git에 올라가지 않는다
+SAMPLE_LETTERS_DIR = ROOT / "Sample_input_letters"  # 시험 편지 (글 편지, 같은 이름의 사진을 두면 손글씨 사진 편지)
 OUT_DIR = ROOT / "out"  # 실행 결과 (Git에 올라가지 않는다)
 
 # 사용할 Claude 모델. .env에서 바꿀 수 있다.

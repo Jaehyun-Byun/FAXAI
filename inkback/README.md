@@ -9,7 +9,7 @@
 편지 한 통을 처리할 때마다 `out/runs/` 아래에 **실행 폴더**가 하나 생기고, 단계 7개가 그 폴더 안의 파일을 차례로 채웁니다.
 
 ```
-demo_families/  sample_letters/  reply_prompts/                    재료: 사람이 쓰고 고친다
+Data_families(demo)/  Sample_input_letters/  reply_prompts/      재료: 사람이 쓰고 고친다
       │
       ▼  simulate, studio, 서버가 실행 폴더를 만든다
 out/runs/<날짜-시각_편지_가족_지시서>/
@@ -35,10 +35,10 @@ out/runs/<날짜-시각_편지_가족_지시서>/
 ```
 inkback/
 │  ── 재료: 사람이 쓰고 고친다 ──────────────────────────────
-├─ demo_families/          시험용 가족 (Memory Store 결과라고 가정한 가상 데이터)
+├─ Data_families(demo)/    시험용 가족 (Memory Store 결과라고 가정한 가상 데이터)
 │    p01_박선영/              profile.json 부모 정보, voice.json 말투, memories.json 기억 카드
-├─ real_families/          진짜 가족. 모양은 demo_families와 같고 Git에 올라가지 않는다
-├─ sample_letters/         자녀가 보냈다고 치는 시험 편지 (s01_취업.txt ...)
+├─ Data_families(real)/    진짜 가족. 모양은 Data_families(demo)와 같고 Git에 올라가지 않는다
+├─ Sample_input_letters/   자녀가 보냈다고 치는 시험 편지 (s01_취업.txt ...)와 손글씨 사진 (s05_사진.jpg)
 ├─ reply_prompts/          Claude에게 주는 답장 지시서 (reply_v1.txt)
 │
 │  ── 돌려 보는 도구: 사람이 쓴다 ───────────────────────────
@@ -51,7 +51,7 @@ inkback/
 │  ── 엔진 ─────────────────────────────────────────────────
 ├─ run_engine.py           엔진의 문. 실행 폴더 하나를 1~7단계로 끝까지 돌린다 (서버도 이걸 부른다)
 ├─ steps/                  단계 하나 = 파일 하나 (아직 없는 단계는 대역 포함)
-│    step1_read_child_letter.py     자녀 편지를 글자로 옮긴다
+│    step1_read_child_letter.py     자녀 편지를 글자로 옮긴다 (손글씨 사진은 Claude가 읽는다)
 │    step2_decide_parent_age.py     몇 년도, 몇 살의 부모가 답할지 정한다
 │    step3_search_memories.py       그 나이의 기억 카드 중 편지와 비슷한 것을 찾는다
 │    step4_build_prompt.py          부모 정보, 말투, 기억, 편지로 지시문을 만든다
@@ -93,7 +93,7 @@ uv pip install --python .venv\Scripts\python.exe -r inkback\requirements.txt
 
 ## 시험하는 세 가지 방법
 
-**가짜 모드**: Claude 대신 정해 둔 예시 답(실제로 받았던 답장 한 통)을 쓴다. API 키 없이, 돈 없이 흐름 전체를 시험할 때 쓴다. 키가 없으면 studio는 가짜 모드가 켜진 채로 열린다.
+**가짜 모드**: Claude 대신 정해 둔 예시 답(실제로 받았던 답장 한 통)을 쓴다. API 키 없이, 돈 없이 흐름 전체를 시험할 때 쓴다. 키가 없으면 studio는 가짜 모드가 켜진 채로 열린다. 사진 편지는 사진을 실제로 읽지 않고 예시 글(`s05_사진`의 글)을 돌려준다.
 
 ### 1. 터미널로: simulate
 
@@ -101,7 +101,9 @@ uv pip install --python .venv\Scripts\python.exe -r inkback\requirements.txt
 ..\.venv\Scripts\python.exe simulate.py s01                 # 시험 편지 한 통 (진짜 Claude)
 ..\.venv\Scripts\python.exe simulate.py s01 --fake          # 가짜 모드 (무료)
 ..\.venv\Scripts\python.exe simulate.py s01 --dry           # 4단계 지시서까지만 만들고 보여 준다 (무료, 바로)
-..\.venv\Scripts\python.exe simulate.py all --fake          # sample_letters/ 전체
+..\.venv\Scripts\python.exe simulate.py all --fake          # Sample_input_letters/ 전체
+..\.venv\Scripts\python.exe simulate.py s05 --photo --read  # 손글씨 사진을 1단계에서 읽기만 (Claude 1번)
+..\.venv\Scripts\python.exe simulate.py s05 --photo         # 손글씨 사진으로 끝까지 (Claude 2번)
 ..\.venv\Scripts\python.exe simulate.py "엄마 나 잠이 안 와" --family p01 --age 25   # 직접 쓴 편지
 ```
 
@@ -122,6 +124,29 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 
 **점검**은 지시서 규칙 중 바로 셀 수 있는 것만 본다 (본문 400~600자, 호칭으로 시작, P.S.는 질문, 시험 편지의 `avoid` 말, 기억 카드 2~3장). 답장이 좋은지는 사람이 읽고 판단한다.
 
+#### 손글씨 사진 편지
+
+1. 손으로 쓴 편지를 찍거나 스캔해 `Sample_input_letters/`에 `s06_내편지.jpg`처럼 넣는다 (jpg, jpeg, png, pdf, tif, tiff. 아이폰의 HEIC 사진은 JPG로 바꾼다).
+2. 같은 이름의 머리말 파일 `s06_내편지.txt`를 만든다 (`family`, `age`, `---`). `---` 아래에 사진 속 글을 쳐 두면 그 글을 정답 삼아 맞춰 보고, 비워 둬도 된다.
+3. `simulate.py s06 --photo --read`로 1단계만 돌린다. 먼저 `--fake`를 붙이면 무료로 흐름만 본다.
+
+1단계는 사진을 찍은 방향대로 바로 세우고, Claude가 보는 최대 크기(긴 변 2576픽셀)로 줄인 뒤, 읽기 규칙(`READ_RULES`: 쓴 그대로, 맞춤법 고치지 않기, 지운 글자 빼기)과 함께 Claude에게 보낸다. 답은 `letter.json`에 남는다: `text`(쓴 그대로 옮긴 글), `method`(`"ocr"`), `unclear`(읽기 어려웠던 곳). 팩스 PDF는 그대로, 여러 장짜리 TIFF 팩스는 장마다 보낸다.
+
+```
+━━ s05_사진 [사진] → p01 박선영 (1990년, 25살, 기억 모드)
+읽은 글  fax_in.jpg을(를) 글자로 옮겨 letter.json에 남겼다
+  │ 엄마에게,
+  │
+  │ 엄마, 나 요즘 취업 때문에 잠이 안 와.
+  │ ...
+읽기 어려운 곳  없음
+정답과 비교  글자 100% 같다 (띄어쓰기, 줄바꿈은 빼고 비교)
+기록  0.1초, 가짜 모드 (사진을 실제로 읽지 않고 예시 글을 돌려줬다)
+저장  out\runs\20261204-161225_s05_p01_v1
+```
+
+진짜로 돌리면 **기록**에 읽은 모델과 토큰(입력의 대부분이 사진)이 나오고, 정답과 다른 글자가 있으면 `정답 "잠" → 읽은 글 "감"`처럼 다른 곳을 보여 준다. 끝까지 돌리면(`--photo`만) 답장 아래에 `사진  읽기 어려운 곳 없음, 정답과 글자 97% 같다` 같은 한 줄이 붙는다.
+
 ### 2. 화면으로: studio
 
 ```powershell
@@ -134,11 +159,11 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 
 **단계 보기**: 실행 하나를 단계마다 돌리고 결과 파일을 고친다.
 
-1. 왼쪽 **새 실행**에서 편지를 고른다: **시험 편지**, **직접 쓰기**, **사진 올리기**. 자녀 나이를 바꾸면 몇 년도, 몇 살의 부모가 답할지 바로 보인다. 지시서, 생각 깊이, 가짜 모드는 **설정**에서 고른다.
+1. 왼쪽 **새 실행**에서 편지를 고른다: **시험 편지**, **직접 쓰기**, **사진 올리기**. 사진이 있는 시험 편지는 **글 대신 사진으로 넣기**로 1단계 사진 읽기를 시험한다. 자녀 나이를 바꾸면 몇 년도, 몇 살의 부모가 답할지 바로 보인다. 지시서, 생각 깊이, 가짜 모드는 **설정**에서 고른다.
 2. **새 실행 만들기**를 누르면 실행 폴더가 생긴다.
 3. **이어서 끝까지 실행**은 결과가 없는 단계부터 차례로 돌리고, 완료가 아닌 단계에서 멈춘다. 단계마다 **이 단계 실행**도 있다. 대역이 채운 단계는 **대역**으로 보인다.
 4. 결과 파일은 화면에서 고쳐 **저장**할 수 있다. 모양이 틀리면 어느 칸이 왜 틀렸는지 알려 준다. 결과를 지우고 **예시로 채우기**를 하면 정해 둔 예시가 들어간다.
-5. 맨 아래 **주문서와 가족 사본 고치기**에서 이 실행만의 말투, 기억을 바꿔 볼 수 있다 (`demo_families/` 원본은 그대로).
+5. 맨 아래 **주문서와 가족 사본 고치기**에서 이 실행만의 말투, 기억을 바꿔 볼 수 있다 (`Data_families(demo)/` 원본은 그대로).
 
 ### 3. 테스트로: pytest
 
@@ -150,13 +175,13 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 
 | 파일 | 지키는 것 |
 |---|---|
-| `test_contract.py` | 단계, 실행 폴더 파일, 재료가 약속을 지키는가. 시험 편지마다 가짜 모드로 끝까지 가는가 |
+| `test_contract.py` | 단계, 실행 폴더 파일, 재료가 약속을 지키는가. 시험 편지마다 (사진 편지는 사진으로도) 가짜 모드로 끝까지 가는가 |
 | `test_run_folder.py` | 실행 폴더 만들기, 모양 검사, `run.json` 기록, 대역 |
 | `test_materials_loader.py` | 가족 폴더와 시험 편지 읽기, 틀린 곳 알려 주기 |
-| `test_step1_read_child_letter.py` ~ `test_step7_render_handwriting.py` | 단계별 결정 (같은 나이 규칙, 그 시절에서 쓰기, 그 나이 뒤의 카드 빼기, 서명 등) |
+| `test_step1_read_child_letter.py` ~ `test_step7_render_handwriting.py` | 단계별 결정 (사진 바로 세우기와 줄이기, 같은 나이 규칙, 그 시절에서 쓰기, 그 나이 뒤의 카드 빼기, 서명 등) |
 | `test_run_engine.py` | 끝까지 가기, 멈추기, 이어서 돌리기, 다시 만들기, 명령줄 |
 | `test_reply_checks.py` | 자동 점검 |
-| `test_simulate.py` | simulate 명령 (가짜 모드, 지시서까지만, 직접 쓴 편지, 돈이 드는 실수 막기) |
+| `test_simulate.py` | simulate 명령 (가짜 모드, 지시서까지만, 직접 쓴 편지, 사진 편지 읽기와 정답 비교, 돈이 드는 실수 막기) |
 | `test_studio_app.py` | studio 두 탭의 클릭 흐름 |
 
 ### 서버와 이어 돌리기: run_engine
@@ -170,7 +195,7 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 
 ## 재료 쓰는 법
 
-### 가족: `demo_families/<id>_<이름>/`
+### 가족: `Data_families(demo)/<id>_<이름>/`
 
 폴더 이름의 `_` 앞이 가족 id다 (`p01_박선영` → `p01`). 세 파일로 나눈다.
 
@@ -182,7 +207,7 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 
 칸 이름은 서버(`services/api`)의 family, memory 표와 같다. 모르는 칸이 있으면 오타로 보고 어디가 틀렸는지 알려 준다.
 
-### 시험 편지: `sample_letters/<id>_<제목>.txt`
+### 시험 편지: `Sample_input_letters/<id>_<제목>.txt`
 
 ```
 # 설명은 #으로 시작하는 줄에 쓴다
@@ -194,7 +219,7 @@ avoid: 휴대폰, 스마트폰
 ```
 
 - `family`는 가족 id, `age`는 자녀 나이, `avoid`는 답장에 나오면 안 되는 말이다 (주문서에 옮겨 자동 점검이 쓴다).
-- 같은 이름의 사진(`s05_사진.jpg`)을 두면 사진 편지가 되고, 본문은 사진 속 글의 정답이 된다.
+- 같은 이름의 사진(`s05_사진.jpg`)을 두면 사진 편지가 되고, 본문은 사진 속 글의 정답이 된다. `--photo`를 주면 본문 대신 사진을 넣고, 본문을 비워 두면 늘 사진으로 넣는다.
 
 | 편지 | 시험하는 것 |
 |---|---|
@@ -202,16 +227,16 @@ avoid: 휴대폰, 스마트폰
 | `s02_이별` | 편지에 나온 그 시절에 없던 말("카톡")을 따라 쓰지 않는가 |
 | `s03_결혼` | 삶과 카드가 없는 나이(30살)에 사실을 지어내지 않는가 |
 | `s04_가정모드` | 엄마가 떠난 나이(58살)를 넘긴 자녀(60살): 살아 있었다면, "(해석)" 표시 |
-| `s05_사진` | 사진 편지 (사진 읽기는 개발 4단계) |
+| `s05_사진` | 사진 편지: 1단계가 사진을 쓴 그대로 읽는가 (`--photo`. 본문은 정답) |
 
 ## 답장을 바꾸는 곳 (코드보다 이쪽을 먼저)
 
 | 바꿀 것 | 위치 |
 |---|---|
 | 지시문 | `reply_prompts/reply_v1.txt`. 새 버전은 `reply_v2.txt`로 만들고 `simulate.py --prompt v2`나 studio **설정**에서 고른다 |
-| 부모 정보, 나이별 삶 | `demo_families/<가족>/profile.json` |
-| 말투 | `demo_families/<가족>/voice.json` |
-| 기억 | `demo_families/<가족>/memories.json` |
+| 부모 정보, 나이별 삶 | `Data_families(demo)/<가족>/profile.json` |
+| 말투 | `Data_families(demo)/<가족>/voice.json` |
+| 기억 | `Data_families(demo)/<가족>/memories.json` |
 | 생각 깊이 | studio **설정** (low ~ max). 지금 모델은 temperature를 받지 않는다 |
 | 이번 실행만 | studio 맨 아래 **주문서와 가족 사본 고치기** |
 | 새 실행의 기본값 | `.env`의 `INKBACK_PROMPT`, `INKBACK_GENERATE_EFFORT` |
@@ -243,7 +268,7 @@ avoid: 휴대폰, 스마트폰
 
 ## 개발 순서
 
-지금: 1단계까지 만들고, 뼈대(재료 폴더, 실행 폴더 약속, 모양 사전, 테스트)와 시뮬레이션(simulate, 가짜 모드, 대역, 점검, studio 편지 쓰기)을 갖췄다. 다음은 2 기억 검색.
+지금: 1 프롬프트만으로 답장과 4 편지 읽기(손글씨 사진)까지 만들고, 뼈대(재료 폴더, 실행 폴더 약속, 모양 사전, 테스트)와 시뮬레이션(simulate, 가짜 모드, 대역, 점검, studio 편지 쓰기)을 갖췄다. 다음은 2 기억 검색.
 
 | 단계 | 만드는 것 | 완료 기준 |
 |---|---|---|
@@ -251,7 +276,7 @@ avoid: 휴대폰, 스마트폰
 | 1 프롬프트만으로 답장 | steps 2, 4, 5 | 직접 입력한 편지에 부모 말투 답장이 나온다 |
 | 2 기억 검색 | step 3 | 편지 주제가 바뀌면 뽑히는 카드도 바뀐다 |
 | 3 근거 검증 | step 6 | 일부러 넣은 지어낸 문장이 걸러진다 |
-| 4 편지 읽기 | step 1의 사진 편지 | 손편지 사진이 텍스트로 바뀐다 |
+| 4 편지 읽기 | step 1의 사진 편지 | 손편지 사진이 텍스트로 바뀐다 (2026-12-04 완료) |
 | 5 손글씨 렌더 | step 7 | `letter.png`, `fax_out.tiff`가 생긴다 |
 | 6 서버, 팩스 연결 | 서버(`services/api`)가 실행 폴더를 만들고 `run_engine.py`를 부른다 | 팩스를 넣으면 답장 팩스가 나온다 |
 | 7 평가와 다듬기 | 평가셋 편지 20통 | 팀원 블라인드 평가에서 말투가 자연스럽다 |

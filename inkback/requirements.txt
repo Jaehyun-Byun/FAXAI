@@ -1,4 +1,5 @@
 # (2026-11-29) @Jaehyun-Byun inkback 답장 생성 엔진에 필요한 Python 패키지를 정의하는 파일입니다.
+# -*- coding: utf-8 -*-  (pip이 윈도우 기본 글자(cp949) 대신 UTF-8로 읽게 한다)
 
 # 0단계 (지금 설치)
 anthropic==2.14.0
@@ -10,5 +11,7 @@ pytest==9.0.1
 # 단계별 테스트 화면 (studio_app.py)
 streamlit==1.67.0
 
+# 사진 편지 읽기 (1단계): 사진을 바로 세우고 줄인다 (streamlit을 깔면 함께 깔린다)
+pillow==13.0.0
+
 # 2단계 기억 검색에서 추가: sentence-transformers, numpy
-# 5단계 손글씨 렌더에서 추가: pillow
