@@ -1,11 +1,11 @@
 # (2026-12-04) @Jaehyun-Byun 단계, 실행 폴더 파일, 재료가 서로 약속을 지키는지 확인하는 테스트입니다. 새 단계나 재료를 넣으면 여기가 먼저 알려 줍니다.
 
-import checks
+import reply_checks
 import config
-import materials
-import pipeline
-import runs
-import schemas
+import materials_loader
+import run_engine
+import run_folder
+import data_shapes
 from conftest import FAKE
 from steps import ALL_STEPS, is_stub
 
@@ -13,7 +13,7 @@ STEP_NAMES = ("STEP", "NAME", "DOES", "TOOL", "INPUTS", "OUTPUT", "PHASE", "EXAM
 
 
 def test_folders_exist():
-    for folder in (config.PROMPTS_DIR, config.FAMILIES_DIR, config.LETTERS_DIR, config.OUT_DIR):
+    for folder in (config.REPLY_PROMPTS_DIR, config.DEMO_FAMILIES_DIR, config.SAMPLE_LETTERS_DIR, config.OUT_DIR):
         assert folder.is_dir(), folder
 
 
@@ -27,7 +27,7 @@ def test_steps_keep_the_shape():
 
 def test_every_input_has_a_maker():
     """단계가 읽는 파일은 부르는 쪽이 넣은 파일이거나, 앞 단계가 만든 파일이어야 한다."""
-    made = set(schemas.CALLER_FILES)
+    made = set(data_shapes.CALLER_FILES)
     for step in ALL_STEPS:
         for name in step.INPUTS:
             assert name in made, f"{step.STEP}단계가 읽는 {name}을(를) 만드는 곳이 없다"
@@ -38,9 +38,9 @@ def test_every_input_has_a_maker():
 def test_examples_fit_their_file():
     """'예시로 채우기'의 예시도 그 파일의 모양에 맞아야 한다. JSON 결과는 모양이 schemas에 있어야 한다."""
     for step in ALL_STEPS:
-        shape = schemas.RUN_FILES.get(step.OUTPUT)
+        shape = data_shapes.RUN_FILES.get(step.OUTPUT)
         if step.OUTPUT.endswith(".json"):
-            assert shape is not None, f"{step.OUTPUT}의 모양이 schemas.RUN_FILES에 없다"
+            assert shape is not None, f"{step.OUTPUT}의 모양이 data_shapes.RUN_FILES에 없다"
         if step.EXAMPLE is None:
             continue
         if shape is None:
@@ -59,23 +59,23 @@ def test_stand_ins_are_known():
     with_stand_in = [step for step in ALL_STEPS if hasattr(step, "stand_in")]
     assert [step.STEP for step in with_stand_in] == [3, 6, 7]
     for step in with_stand_in:
-        assert runs.stand_in_note(step), f"{step.__name__}.stand_in에 설명이 없다"
+        assert run_folder.stand_in_note(step), f"{step.__name__}.stand_in에 설명이 없다"
 
 
 def test_families_load():
-    family_ids = materials.list_families()
-    assert family_ids, "families/에 가족이 하나도 없다"
+    family_ids = materials_loader.list_families()
+    assert family_ids, "demo_families/에 가족이 하나도 없다"
     for family_id in family_ids:
-        materials.load_family(family_id)
+        materials_loader.load_family(family_id)
 
 
 def test_letters_load_and_point_to_a_family():
-    family_ids = set(materials.list_families())
-    paths = materials.list_letters()
-    assert paths, "letters/에 시험 편지가 하나도 없다"
+    family_ids = set(materials_loader.list_families())
+    paths = materials_loader.list_letters()
+    assert paths, "sample_letters/에 시험 편지가 하나도 없다"
     letter_ids = []
     for path in paths:
-        letter = materials.load_letter(path)
+        letter = materials_loader.load_letter(path)
         assert letter.family_id in family_ids, f"{path.name}의 가족 {letter.family_id}이(가) 없다"
         letter_ids.append(letter.letter_id)
     assert len(letter_ids) == len(set(letter_ids)), f"편지 id가 겹친다: {letter_ids}"
@@ -83,10 +83,10 @@ def test_letters_load_and_point_to_a_family():
 
 def test_every_letter_reaches_the_end(runs_dir):
     """가짜 전체 흐름: 시험 편지마다 API 없이 7단계 끝까지 가고, 지시문에 빈칸이 없고, 자동 점검이 돈다."""
-    for path in materials.list_letters():
-        run_dir = materials.start_run(materials.load_letter(path), settings=FAKE)
-        stopped = [(step.NAME, result.message) for step, result in pipeline.run(run_dir) if result.status != "done"]
+    for path in materials_loader.list_letters():
+        run_dir = materials_loader.start_run(materials_loader.load_letter(path), settings=FAKE)
+        stopped = [(step.NAME, result.message) for step, result in run_engine.run(run_dir) if result.status != "done"]
         assert not stopped, (path.name, stopped)
-        text = runs.read(run_dir, "prompt.txt")
+        text = run_folder.read(run_dir, "prompt.txt")
         assert "{{" not in text and "{%" not in text, path.name
-        assert checks.check(run_dir), path.name
+        assert reply_checks.check(run_dir), path.name

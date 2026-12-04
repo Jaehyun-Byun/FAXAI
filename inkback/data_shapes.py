@@ -4,11 +4,11 @@
 파일 모양 사전
 
 재료
-  families/<id>_<이름>/    profile.json + voice.json + memories.json  ->  Family
-  letters/<id>_<제목>.txt  머리말과 본문 (같은 이름의 사진이 있으면 사진 편지)  ->  LetterFile
+  demo_families/<id>_<이름>/    profile.json + voice.json + memories.json  ->  Family
+  sample_letters/<id>_<제목>.txt  머리말과 본문 (같은 이름의 사진이 있으면 사진 편지)  ->  LetterFile
 
 실행 폴더 (out/runs/<실행 이름>/)
-  부르는 쪽(sim, studio, 서버)이 넣는 것: request.json, family.json, letter_in.txt 또는 fax_in.*
+  부르는 쪽(simulate, studio, 서버)이 넣는 것: request.json, family.json, letter_in.txt 또는 fax_in.*
   엔진이 만드는 것: letter.json -> persona.json -> memories.json -> prompt.txt -> draft.json -> reply.json -> letter.png
                     (손글씨 렌더가 생기기 전까지는 대역이 letter.png 대신 reply.md를 만든다)
   자동 기록: run.json
@@ -34,7 +34,7 @@ class Shape(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-# ---------------- 재료: 가족 (families/<id>_<이름>/) ----------------
+# ---------------- 재료: 가족 (demo_families/<id>_<이름>/) ----------------
 
 
 class LifeStage(Shape):
@@ -76,7 +76,7 @@ class Card(Shape):
 class Family(Shape):
     """가족 한 쌍: 답장을 쓰는 부모와 편지를 보내는 자녀.
 
-    families/<id>_<이름>/ 폴더의 세 파일을 합친 모양이고,
+    demo_families/<id>_<이름>/ 폴더의 세 파일을 합친 모양이고,
     실행 폴더에는 그 순간의 사본(family.json)으로 들어간다.
     """
 
@@ -109,7 +109,7 @@ class Family(Shape):
         return day.year - born.year - ((day.month, day.day) < (born.month, born.day))
 
 
-# ---------------- 재료: 시험 편지 (letters/<id>_<제목>.txt) ----------------
+# ---------------- 재료: 시험 편지 (sample_letters/<id>_<제목>.txt) ----------------
 
 
 class LetterFile(Shape):
@@ -136,7 +136,7 @@ class LetterFile(Shape):
 class Settings(Shape):
     """실행마다 고르는 손잡이. 비워 두면 config(.env)의 기본값을 쓴다."""
 
-    reply_prompt: str = Field(default_factory=lambda: config.PROMPT_TEMPLATE, description="prompts/ 안의 답장 지시서")
+    reply_prompt: str = Field(default_factory=lambda: config.PROMPT_TEMPLATE, description="reply_prompts/ 안의 답장 지시서")
     effort: Effort = Field(
         default_factory=lambda: config.GENERATE_EFFORT, validate_default=True, description="답장을 쓸 때 생각 깊이"
     )
@@ -151,7 +151,7 @@ class Request(Shape):
     sent_on: date = Field(default_factory=date.today, description="자녀가 편지를 보낸 날")
     source: Literal["studio", "sim", "fax", "test"] = "studio"
     letter_id: str = ""  # 시험 편지에서 왔으면 "s01", 팩스면 "fax17" 같은 이름
-    avoid: list[str] = []  # 답장에 나오면 안 되는 말. 엔진은 보지 않고 자동 점검(checks.py)만 쓴다
+    avoid: list[str] = []  # 답장에 나오면 안 되는 말. 엔진은 보지 않고 자동 점검(reply_checks.py)만 쓴다
     settings: Settings = Field(default_factory=Settings)
 
 
@@ -258,7 +258,7 @@ FAX_SUFFIXES = (".jpg", ".jpeg", ".png", ".pdf", ".tif", ".tiff")
 
 _MESSAGES = {
     "missing": "칸이 없다",
-    "extra_forbidden": "모르는 칸이다 (오타인지 보고, 새 칸이면 schemas.py에 먼저 넣는다)",
+    "extra_forbidden": "모르는 칸이다 (오타인지 보고, 새 칸이면 data_shapes.py에 먼저 넣는다)",
     "string_type": "글자여야 한다",
     "string_too_short": "비어 있으면 안 된다",
     "int_type": "정수여야 한다",

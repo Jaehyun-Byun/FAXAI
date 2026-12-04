@@ -12,8 +12,8 @@
 
 from pathlib import Path
 
-import runs
-import schemas
+import run_folder
+import data_shapes
 
 STEP = 6
 NAME = "근거 검증"
@@ -42,5 +42,5 @@ def stand_in(run_dir: Path) -> Path:
 
     진짜 검증이 없는 동안 run 대신 돈다. 지운 문장(removed)은 비어 있다.
     """
-    draft = runs.read(run_dir, "draft.json")
-    return runs.write(run_dir, OUTPUT, schemas.Reply(**draft.model_dump()))
+    draft = run_folder.read(run_dir, "draft.json")
+    return run_folder.write(run_dir, OUTPUT, data_shapes.Reply(**draft.model_dump()))

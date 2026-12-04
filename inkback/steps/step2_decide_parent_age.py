@@ -11,8 +11,8 @@
 
 from pathlib import Path
 
-import runs
-import schemas
+import run_folder
+import data_shapes
 
 STEP = 2
 NAME = "Persona 판정"
@@ -28,16 +28,16 @@ EXAMPLE = {"family_id": "p01", "child_name": "민지", "child_age": 25, "parent_
 
 def run(run_dir: Path) -> Path:
     """INPUTS를 읽어 OUTPUT을 만들고 그 경로를 돌려준다."""
-    request = runs.read(run_dir, "request.json")
-    family = runs.read(run_dir, "family.json")
-    return runs.write(run_dir, OUTPUT, decide(family, request.child_age))
+    request = run_folder.read(run_dir, "request.json")
+    family = run_folder.read(run_dir, "family.json")
+    return run_folder.write(run_dir, OUTPUT, decide(family, request.child_age))
 
 
-def decide(family: schemas.Family, child_age: int) -> schemas.Persona:
+def decide(family: data_shapes.Family, child_age: int) -> data_shapes.Persona:
     """같은 나이 규칙: 자녀가 몇 살이든, 답장은 그 나이였던 해의 부모가 쓴다."""
     # 자녀 나이가 부모가 산 나이보다 많으면 "가정" 모드(살아 있었다면)로 쓴다
     mode = "가정" if family.death_age is not None and child_age > family.death_age else "기억"
-    return schemas.Persona(
+    return data_shapes.Persona(
         family_id=family.family_id,
         child_name=family.child_name,
         child_age=child_age,

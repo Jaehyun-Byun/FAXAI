@@ -12,8 +12,8 @@
 
 from pathlib import Path
 
-import runs
-import schemas
+import run_folder
+import data_shapes
 
 STEP = 3
 NAME = "기억 검색"
@@ -23,7 +23,7 @@ INPUTS = ("family.json", "letter.json", "persona.json")
 OUTPUT = "memories.json"
 PHASE = 2  # 개발 몇 단계에서 만드는지
 
-# 아직 없는 단계를 대신할 결과 예시 (studio의 "예시로 채우기"). families/p01_박선영의 카드다
+# 아직 없는 단계를 대신할 결과 예시 (studio의 "예시로 채우기"). demo_families/p01_박선영의 카드다
 EXAMPLE = {
     "method": "예시 (나이 23~27 카드 중 편지와 비슷한 순)",
     "top_k": [
@@ -44,10 +44,10 @@ def stand_in(run_dir: Path) -> Path:
 
     진짜 검색이 없는 동안 run 대신 돈다. 그 나이 뒤의 카드는 그 시절의 부모가 모르는 일이라 뺀다.
     """
-    family = runs.read(run_dir, "family.json")
-    persona = runs.read(run_dir, "persona.json")
+    family = run_folder.read(run_dir, "family.json")
+    persona = run_folder.read(run_dir, "persona.json")
     cards = sorted((card for card in family.memories if card.age <= persona.parent_age), key=lambda card: -card.age)
-    memories = schemas.Memories(
+    memories = data_shapes.Memories(
         method=f"대역: {persona.parent_age}살까지의 카드 전부", top_k=[card.model_dump() for card in cards]
     )
-    return runs.write(run_dir, OUTPUT, memories)
+    return run_folder.write(run_dir, OUTPUT, memories)

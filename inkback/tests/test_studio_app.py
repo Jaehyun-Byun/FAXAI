@@ -4,11 +4,11 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
-import materials
-import runs
+import materials_loader
+import run_folder
 
-STUDIO = str(Path(__file__).resolve().parents[1] / "studio.py")
-STEP_VIEW = "studio/step_view.py"
+STUDIO = str(Path(__file__).resolve().parents[1] / "studio_app.py")
+STEP_VIEW = "studio_tabs/tab2_step_by_step.py"
 
 
 def open_studio(page: str = "") -> AppTest:
@@ -35,8 +35,8 @@ def test_write_letter_gets_a_reply(runs_dir):
     app.text_area[0].input("엄마, 나 이사했어.").run()
     click(app, "답장 받기")
 
-    run_dir = runs.list_runs()[0]
-    request = runs.read(run_dir, "request.json")
+    run_dir = run_folder.list_runs()[0]
+    request = run_folder.read(run_dir, "request.json")
     assert (request.source, request.settings.fake) == ("studio", True)
     assert any("P.S." in block.value for block in app.markdown)
     assert any(block.value.startswith("점검") for block in app.markdown)
@@ -47,11 +47,11 @@ def test_write_letter_gets_a_reply(runs_dir):
 
 def test_step_view_runs_to_the_end(runs_dir):
     """단계 보기 탭: 맨 위 시험 편지로 실행을 만들고 끝까지 돌리면 빈자리는 대역이 채운다."""
-    first = materials.load_letter(materials.list_letters()[0])
+    first = materials_loader.load_letter(materials_loader.list_letters()[0])
     app = open_studio(STEP_VIEW)
     click(app, "새 실행 만들기")
-    run_dir = runs.list_runs()[0]
-    assert runs.read(run_dir, "request.json").letter_id == first.letter_id
+    run_dir = run_folder.list_runs()[0]
+    assert run_folder.read(run_dir, "request.json").letter_id == first.letter_id
     assert app.title[0].value == f"실행 {run_dir.name}"
 
     click(app, "이어서 끝까지 실행")
@@ -65,7 +65,7 @@ def test_typed_letter(runs_dir):
     app.radio[0].set_value("직접 쓰기").run()
     next(area for area in app.text_area if area.label == "편지 내용").input("엄마, 나 이사했어.").run()
     click(app, "새 실행 만들기")
-    assert runs.read(runs.list_runs()[0], "letter_in.txt") == "엄마, 나 이사했어.\n"
+    assert run_folder.read(run_folder.list_runs()[0], "letter_in.txt") == "엄마, 나 이사했어.\n"
 
 
 def test_photo_needs_a_file(runs_dir):
@@ -73,4 +73,4 @@ def test_photo_needs_a_file(runs_dir):
     app.radio[0].set_value("사진 올리기").run()
     click(app, "새 실행 만들기")
     assert any("편지 사진을 먼저 올린다" in error.value for error in app.error)
-    assert runs.list_runs() == []
+    assert run_folder.list_runs() == []

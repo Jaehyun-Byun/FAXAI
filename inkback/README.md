@@ -9,13 +9,13 @@
 편지 한 통을 처리할 때마다 `out/runs/` 아래에 **실행 폴더**가 하나 생기고, 단계 7개가 그 폴더 안의 파일을 차례로 채웁니다.
 
 ```
-families/  letters/  prompts/                    재료: 사람이 쓰고 고친다
+demo_families/  sample_letters/  reply_prompts/                    재료: 사람이 쓰고 고친다
       │
-      ▼  sim, studio, 서버가 실행 폴더를 만든다
+      ▼  simulate, studio, 서버가 실행 폴더를 만든다
 out/runs/<날짜-시각_편지_가족_지시서>/
   request.json  family.json  letter_in.txt (또는 fax_in.*)          부르는 쪽이 넣는다
       │
-      ▼  pipeline.py가 단계 1~7을 차례로 돌린다
+      ▼  run_engine.py가 단계 1~7을 차례로 돌린다
   letter.json → persona.json → memories.json → prompt.txt → draft.json → reply.json → letter.png
   run.json                                       단계마다 결과, 걸린 시간, 토큰, 대역 여부 (자동 기록)
 ```
@@ -30,33 +30,48 @@ out/runs/<날짜-시각_편지_가족_지시서>/
 
 ## 폴더 지도
 
-**재료: 누구나 고친다**
+이름만 보고 무엇을 하는지 알 수 있게 지었다. 위에서부터 **넣는 재료 → 돌리는 도구 → 엔진 → 엔진의 부품** 순서다.
 
-| 경로 | 무엇 |
-|---|---|
-| `families/<id>_<이름>/` | 시험용 가족. 가족 하나 = 폴더 하나 |
-| `private/` | 진짜 가족. 모양은 `families/`와 같고 Git에 올라가지 않는다 |
-| `letters/` | 시험 편지 (`s01_취업.txt` ...) |
-| `prompts/` | 답장 지시서 (`reply_v1.txt`) |
-
-**코드: 개발할 때 고친다**
-
-| 경로 | 무엇 |
-|---|---|
-| `sim.py` | 시뮬레이터. 편지를 한 줄 명령으로 넣고 답장을 편지 모양으로 읽는다 |
-| `studio.py`, `studio/` | 화면. 탭 하나 = 파일 하나 (`write_letter.py` 편지 쓰기, `step_view.py` 단계 보기) |
-| `pipeline.py` | 엔진의 문. sim, studio, 서버가 모두 이 문으로 들어온다 |
-| `steps/` | 단계 하나 = 파일 하나, 대역 포함 (`read_letter.py` ~ `render.py`) |
-| `schemas.py` | 오가는 파일의 모양 사전. 칸 이름은 서버 표와 같다 |
-| `runs.py` | 실행 폴더 만들기, 모양 검사하며 읽고 쓰기, 단계 기록 |
-| `materials.py` | 재료 읽기, 시험 편지로 실행 만들기 |
-| `claude.py` | Claude API를 부르는 유일한 곳 (거절, 잘림, 토큰 기록, 가짜 모드를 여기서 처리) |
-| `checks.py` | 답장 자동 점검 (분량, 호칭, P.S. 질문, 금지어, 기억 카드 수) |
-| `config.py` | 경로와 기본 설정 (`.env`로 덮어쓰기) |
-| `tests/` | 약속 테스트와 단계별 테스트 |
-| `scripts/check_setup.py` | 준비 점검 |
-
-**엔진이 만든다**: `out/runs/` 실행 폴더. 편지 한 통 = 폴더 하나 (Git 제외)
+```
+inkback/
+│  ── 재료: 사람이 쓰고 고친다 ──────────────────────────────
+├─ demo_families/          시험용 가족 (Memory Store 결과라고 가정한 가상 데이터)
+│    p01_박선영/              profile.json 부모 정보, voice.json 말투, memories.json 기억 카드
+├─ real_families/          진짜 가족. 모양은 demo_families와 같고 Git에 올라가지 않는다
+├─ sample_letters/         자녀가 보냈다고 치는 시험 편지 (s01_취업.txt ...)
+├─ reply_prompts/          Claude에게 주는 답장 지시서 (reply_v1.txt)
+│
+│  ── 돌려 보는 도구: 사람이 쓴다 ───────────────────────────
+├─ simulate.py             터미널에서 편지 한 통 넣고 답장을 편지 모양으로 읽기
+├─ studio_app.py           브라우저 화면의 문 (streamlit run studio_app.py)
+├─ studio_tabs/
+│    tab1_write_letter.py      편지 쓰기 탭: 편지 쓰고 답장 받기
+│    tab2_step_by_step.py      단계 보기 탭: 7단계를 하나씩 돌리고 결과 파일 고치기
+│
+│  ── 엔진 ─────────────────────────────────────────────────
+├─ run_engine.py           엔진의 문. 실행 폴더 하나를 1~7단계로 끝까지 돌린다 (서버도 이걸 부른다)
+├─ steps/                  단계 하나 = 파일 하나 (아직 없는 단계는 대역 포함)
+│    step1_read_child_letter.py     자녀 편지를 글자로 옮긴다
+│    step2_decide_parent_age.py     몇 년도, 몇 살의 부모가 답할지 정한다
+│    step3_search_memories.py       그 나이의 기억 카드 중 편지와 비슷한 것을 찾는다
+│    step4_build_prompt.py          부모 정보, 말투, 기억, 편지로 지시문을 만든다
+│    step5_write_reply.py           Claude가 부모 말투로 답장을 쓴다
+│    step6_check_facts.py           기억 카드에 없는 내용을 지운다
+│    step7_render_handwriting.py    답장을 손글씨 편지지와 팩스 파일로 만든다
+│
+│  ── 엔진의 부품: 단계들이 같이 쓴다 ───────────────────────
+├─ run_folder.py           실행 폴더 만들기, 파일 읽고 쓰기, 단계 실행 기록(run.json)
+├─ data_shapes.py          오가는 파일의 모양 사전. 칸이 틀리면 어디가 왜 틀렸는지 알려 준다
+├─ claude_api.py           Claude를 부르는 유일한 곳 (거절, 잘림, 토큰 기록, 가짜 모드)
+├─ materials_loader.py     재료 폴더를 읽고, 시험 편지로 새 실행 폴더를 만든다
+├─ reply_checks.py         답장 자동 점검 (분량, 호칭, P.S. 질문, 금지어, 기억 카드 수)
+├─ config.py               경로, 모델, 기본 설정 (.env로 덮어쓴다)
+│
+│  ── 확인 ─────────────────────────────────────────────────
+├─ tests/                  약속 테스트와 단계별 테스트 (test_step1_... ~ test_step7_...)
+├─ scripts/check_setup.py  설치, 키, 재료 준비 점검
+└─ out/runs/               엔진이 만든 실행 폴더. 편지 한 통 = 폴더 하나 (Git 제외)
+```
 
 ## 처음 설치 (FAXAI 루트에서)
 
@@ -80,14 +95,14 @@ uv pip install --python .venv\Scripts\python.exe -r inkback\requirements.txt
 
 **가짜 모드**: Claude 대신 정해 둔 예시 답(실제로 받았던 답장 한 통)을 쓴다. API 키 없이, 돈 없이 흐름 전체를 시험할 때 쓴다. 키가 없으면 studio는 가짜 모드가 켜진 채로 열린다.
 
-### 1. 터미널로: sim
+### 1. 터미널로: simulate
 
 ```powershell
-..\.venv\Scripts\python.exe sim.py s01                 # 시험 편지 한 통 (진짜 Claude)
-..\.venv\Scripts\python.exe sim.py s01 --fake          # 가짜 모드 (무료)
-..\.venv\Scripts\python.exe sim.py s01 --dry           # 4단계 지시서까지만 만들고 보여 준다 (무료, 바로)
-..\.venv\Scripts\python.exe sim.py all --fake          # letters/ 전체
-..\.venv\Scripts\python.exe sim.py "엄마 나 잠이 안 와" --family p01 --age 25   # 직접 쓴 편지
+..\.venv\Scripts\python.exe simulate.py s01                 # 시험 편지 한 통 (진짜 Claude)
+..\.venv\Scripts\python.exe simulate.py s01 --fake          # 가짜 모드 (무료)
+..\.venv\Scripts\python.exe simulate.py s01 --dry           # 4단계 지시서까지만 만들고 보여 준다 (무료, 바로)
+..\.venv\Scripts\python.exe simulate.py all --fake          # sample_letters/ 전체
+..\.venv\Scripts\python.exe simulate.py "엄마 나 잠이 안 와" --family p01 --age 25   # 직접 쓴 편지
 ```
 
 더 고르기: `--age` 자녀 나이, `--prompt v2` 지시서, `--effort low` 생각 깊이. 편지마다 이렇게 나온다.
@@ -110,7 +125,7 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 ### 2. 화면으로: studio
 
 ```powershell
-..\.venv\Scripts\python.exe -m streamlit run studio.py
+..\.venv\Scripts\python.exe -m streamlit run studio_app.py
 ```
 
 브라우저에서 <http://localhost:8501>이 열린다. 위쪽에 탭이 둘 있다.
@@ -123,7 +138,7 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 2. **새 실행 만들기**를 누르면 실행 폴더가 생긴다.
 3. **이어서 끝까지 실행**은 결과가 없는 단계부터 차례로 돌리고, 완료가 아닌 단계에서 멈춘다. 단계마다 **이 단계 실행**도 있다. 대역이 채운 단계는 **대역**으로 보인다.
 4. 결과 파일은 화면에서 고쳐 **저장**할 수 있다. 모양이 틀리면 어느 칸이 왜 틀렸는지 알려 준다. 결과를 지우고 **예시로 채우기**를 하면 정해 둔 예시가 들어간다.
-5. 맨 아래 **주문서와 가족 사본 고치기**에서 이 실행만의 말투, 기억을 바꿔 볼 수 있다 (`families/` 원본은 그대로).
+5. 맨 아래 **주문서와 가족 사본 고치기**에서 이 실행만의 말투, 기억을 바꿔 볼 수 있다 (`demo_families/` 원본은 그대로).
 
 ### 3. 테스트로: pytest
 
@@ -136,26 +151,26 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 | 파일 | 지키는 것 |
 |---|---|
 | `test_contract.py` | 단계, 실행 폴더 파일, 재료가 약속을 지키는가. 시험 편지마다 가짜 모드로 끝까지 가는가 |
-| `test_runs.py` | 실행 폴더 만들기, 모양 검사, `run.json` 기록, 대역 |
-| `test_materials.py` | 가족 폴더와 시험 편지 읽기, 틀린 곳 알려 주기 |
-| `test_step1_read_letter.py` ~ `test_step7_render.py` | 단계별 결정 (같은 나이 규칙, 그 시절에서 쓰기, 그 나이 뒤의 카드 빼기, 서명 등) |
-| `test_pipeline.py` | 끝까지 가기, 멈추기, 이어서 돌리기, 다시 만들기, 명령줄 |
-| `test_checks.py` | 자동 점검 |
-| `test_sim.py` | sim 명령 (가짜 모드, 지시서까지만, 직접 쓴 편지, 돈이 드는 실수 막기) |
-| `test_studio.py` | studio 두 탭의 클릭 흐름 |
+| `test_run_folder.py` | 실행 폴더 만들기, 모양 검사, `run.json` 기록, 대역 |
+| `test_materials_loader.py` | 가족 폴더와 시험 편지 읽기, 틀린 곳 알려 주기 |
+| `test_step1_read_child_letter.py` ~ `test_step7_render_handwriting.py` | 단계별 결정 (같은 나이 규칙, 그 시절에서 쓰기, 그 나이 뒤의 카드 빼기, 서명 등) |
+| `test_run_engine.py` | 끝까지 가기, 멈추기, 이어서 돌리기, 다시 만들기, 명령줄 |
+| `test_reply_checks.py` | 자동 점검 |
+| `test_simulate.py` | simulate 명령 (가짜 모드, 지시서까지만, 직접 쓴 편지, 돈이 드는 실수 막기) |
+| `test_studio_app.py` | studio 두 탭의 클릭 흐름 |
 
-### 서버와 이어 돌리기: pipeline
+### 서버와 이어 돌리기: run_engine
 
 ```powershell
-..\.venv\Scripts\python.exe pipeline.py out\runs\<실행 이름>           # 이어서 돌린다 (결과가 있는 단계는 그대로)
-..\.venv\Scripts\python.exe pipeline.py out\runs\<실행 이름> --redo 5  # 5단계부터는 다시 만든다
+..\.venv\Scripts\python.exe run_engine.py out\runs\<실행 이름>           # 이어서 돌린다 (결과가 있는 단계는 그대로)
+..\.venv\Scripts\python.exe run_engine.py out\runs\<실행 이름> --redo 5  # 5단계부터는 다시 만든다
 ```
 
-새 편지로 시험할 때는 sim이나 studio를 쓴다. `pipeline.py`는 이미 있는 실행 폴더만 받는다.
+새 편지로 시험할 때는 sim이나 studio를 쓴다. `run_engine.py`는 이미 있는 실행 폴더만 받는다.
 
 ## 재료 쓰는 법
 
-### 가족: `families/<id>_<이름>/`
+### 가족: `demo_families/<id>_<이름>/`
 
 폴더 이름의 `_` 앞이 가족 id다 (`p01_박선영` → `p01`). 세 파일로 나눈다.
 
@@ -167,7 +182,7 @@ P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
 
 칸 이름은 서버(`services/api`)의 family, memory 표와 같다. 모르는 칸이 있으면 오타로 보고 어디가 틀렸는지 알려 준다.
 
-### 시험 편지: `letters/<id>_<제목>.txt`
+### 시험 편지: `sample_letters/<id>_<제목>.txt`
 
 ```
 # 설명은 #으로 시작하는 줄에 쓴다
@@ -193,10 +208,10 @@ avoid: 휴대폰, 스마트폰
 
 | 바꿀 것 | 위치 |
 |---|---|
-| 지시문 | `prompts/reply_v1.txt`. 새 버전은 `reply_v2.txt`로 만들고 `sim.py --prompt v2`나 studio **설정**에서 고른다 |
-| 부모 정보, 나이별 삶 | `families/<가족>/profile.json` |
-| 말투 | `families/<가족>/voice.json` |
-| 기억 | `families/<가족>/memories.json` |
+| 지시문 | `reply_prompts/reply_v1.txt`. 새 버전은 `reply_v2.txt`로 만들고 `simulate.py --prompt v2`나 studio **설정**에서 고른다 |
+| 부모 정보, 나이별 삶 | `demo_families/<가족>/profile.json` |
+| 말투 | `demo_families/<가족>/voice.json` |
+| 기억 | `demo_families/<가족>/memories.json` |
 | 생각 깊이 | studio **설정** (low ~ max). 지금 모델은 temperature를 받지 않는다 |
 | 이번 실행만 | studio 맨 아래 **주문서와 가족 사본 고치기** |
 | 새 실행의 기본값 | `.env`의 `INKBACK_PROMPT`, `INKBACK_GENERATE_EFFORT` |
@@ -205,30 +220,30 @@ avoid: 휴대폰, 스마트폰
 
 ### 실행 폴더
 
-- 부르는 쪽(sim, studio, 서버)이 `request.json`, `family.json`, `letter_in.txt` 또는 `fax_in.*`을 넣는다. 가짜 모드인지도 `request.json`에 적는다.
+- 부르는 쪽(simulate, studio, 서버)이 `request.json`, `family.json`, `letter_in.txt` 또는 `fax_in.*`을 넣는다. 가짜 모드인지도 `request.json`에 적는다.
 - 엔진은 그 폴더만 보고 단계를 채우며, `run.json`에 단계마다 결과, 걸린 시간, 토큰, 대역 여부를 남긴다.
-- 파일 모양은 `schemas.py` 한곳에 있고, 읽고 쓸 때마다 검사한다.
-- 서버는 같은 이름, 같은 모양으로 파일을 넣은 뒤 `python pipeline.py <실행 폴더>`를 명령으로 부른다. 종료 코드가 0이면 완료, 1이면 멈춘 단계와 까닭이 `run.json`에 있다.
+- 파일 모양은 `data_shapes.py` 한곳에 있고, 읽고 쓸 때마다 검사한다.
+- 서버는 같은 이름, 같은 모양으로 파일을 넣은 뒤 `python run_engine.py <실행 폴더>`를 명령으로 부른다. 종료 코드가 0이면 완료, 1이면 멈춘 단계와 까닭이 `run.json`에 있다.
 
 ### 단계
 
 모든 단계 파일(`steps/*.py`)은 같은 이름을 갖는다: `STEP`, `NAME`, `DOES`, `TOOL`, `INPUTS`, `OUTPUT`, `PHASE`, `EXAMPLE`, `run(run_dir)`.
 
 - `INPUTS`의 파일은 부르는 쪽이 넣은 파일이거나 앞 단계의 `OUTPUT`이다 (`test_contract.py`가 확인).
-- `run`은 실행 폴더를 `runs.read`, `runs.write`로만 읽고 쓰고, Claude는 `claude.parse`로만 부른다.
+- `run`은 실행 폴더를 `run_folder.read`, `run_folder.write`로만 읽고 쓰고, Claude는 `claude_api.parse`로만 부른다.
 - 아직 못 만든 단계는 `run`에서 `NotImplementedError`를 던진다. 같은 파일에 `stand_in(run_dir)`(대역)이 있으면 대역이 대신 돌고, 없으면 거기서 멈춘다.
 - `EXAMPLE`은 studio의 **예시로 채우기**와 가짜 모드의 Claude 답으로 쓴다.
 
 ### 새 단계를 만드는 순서
 
-1. 만드는 파일의 모양을 `schemas.py`에 먼저 쓴다.
+1. 만드는 파일의 모양을 `data_shapes.py`에 먼저 쓴다.
 2. `steps/<단계>.py`의 `run`을 채우고, 대역(`stand_in`)을 지운다.
 3. 결정은 `tests/test_step<N>_<이름>.py`에 테스트로 남기고, `test_contract.py`의 미구현, 대역 목록에서 뺀다.
-4. `pytest`를 돌리고, `sim.py all`과 studio에서 시험 편지로 확인한다.
+4. `pytest`를 돌리고, `simulate.py all`과 studio에서 시험 편지로 확인한다.
 
 ## 개발 순서
 
-지금: 1단계까지 만들고, 뼈대(재료 폴더, 실행 폴더 약속, 모양 사전, 테스트)와 시뮬레이션(sim, 가짜 모드, 대역, 점검, studio 편지 쓰기)을 갖췄다. 다음은 2 기억 검색.
+지금: 1단계까지 만들고, 뼈대(재료 폴더, 실행 폴더 약속, 모양 사전, 테스트)와 시뮬레이션(simulate, 가짜 모드, 대역, 점검, studio 편지 쓰기)을 갖췄다. 다음은 2 기억 검색.
 
 | 단계 | 만드는 것 | 완료 기준 |
 |---|---|---|
@@ -238,5 +253,5 @@ avoid: 휴대폰, 스마트폰
 | 3 근거 검증 | step 6 | 일부러 넣은 지어낸 문장이 걸러진다 |
 | 4 편지 읽기 | step 1의 사진 편지 | 손편지 사진이 텍스트로 바뀐다 |
 | 5 손글씨 렌더 | step 7 | `letter.png`, `fax_out.tiff`가 생긴다 |
-| 6 서버, 팩스 연결 | 서버(`services/api`)가 실행 폴더를 만들고 `pipeline.py`를 부른다 | 팩스를 넣으면 답장 팩스가 나온다 |
+| 6 서버, 팩스 연결 | 서버(`services/api`)가 실행 폴더를 만들고 `run_engine.py`를 부른다 | 팩스를 넣으면 답장 팩스가 나온다 |
 | 7 평가와 다듬기 | 평가셋 편지 20통 | 팀원 블라인드 평가에서 말투가 자연스럽다 |

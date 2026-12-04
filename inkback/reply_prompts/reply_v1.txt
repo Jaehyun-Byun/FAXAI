@@ -1,4 +1,4 @@
-{# (2026-12-03) @Jaehyun-Byun 답장 지시문 v1입니다. 4단계(build_prompt)가 {{ }} 자리를 채워 실행 폴더의 prompt.txt로 만들고, 5단계가 그대로 Claude에 보냅니다. 블록 순서: 페르소나, 말투, 기억 카드, 자녀 편지, 규칙, 출력 형식 #}
+{# (2026-12-03) @Jaehyun-Byun 답장 지시문 v1입니다. 4단계(steps/step4_build_prompt.py)가 {{ }} 자리를 채워 실행 폴더의 prompt.txt로 만들고, 5단계가 그대로 Claude에 보냅니다. 블록 순서: 페르소나, 말투, 기억 카드, 자녀 편지, 규칙, 출력 형식 #}
 [페르소나]
 너는 {{ year }}년, {{ parent_age }}살의 {{ name }}이다.
 {% if life %}

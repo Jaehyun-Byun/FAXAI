@@ -7,13 +7,13 @@ check(run_dir)  실행 폴더의 reply.json을 보고 점검 결과 목록을 �
 line(results)   "○ 445자  ○ 호칭 시작  × 금지어 "카톡" 1번" 같은 한 줄로 만든다
 
 눈에 바로 띄는 실수만 잡는다. 답장이 좋은지는 사람이 읽고 판단한다.
-기준은 지시서(prompts/reply_v1.txt)의 규칙과 맞춘다. 지시서의 규칙을 바꾸면 여기도 본다.
+기준은 지시서(reply_prompts/reply_v1.txt)의 규칙과 맞춘다. 지시서의 규칙을 바꾸면 여기도 본다.
 """
 
 from dataclasses import dataclass
 from pathlib import Path
 
-import runs
+import run_folder
 
 LENGTH = (400, 600)  # 본문 글자 수, 줄바꿈 빼고 (지시서 규칙 6)
 CARDS = (2, 3)  # 꺼낸 기억 카드 수 (지시서 규칙 4). 넘긴 카드가 더 적으면 그만큼만
@@ -27,10 +27,10 @@ class Check:
 
 def check(run_dir: Path) -> list[Check]:
     """reply.json을 주문서(금지어), 가족(호칭), 넘긴 기억 카드와 맞춰 본다."""
-    request = runs.read(run_dir, "request.json")
-    family = runs.read(run_dir, "family.json")
-    memories = runs.read(run_dir, "memories.json")
-    reply = runs.read(run_dir, "reply.json")
+    request = run_folder.read(run_dir, "request.json")
+    family = run_folder.read(run_dir, "family.json")
+    memories = run_folder.read(run_dir, "memories.json")
+    reply = run_folder.read(run_dir, "reply.json")
     body, ps = reply.body.strip(), reply.ps.strip()
     results = []
 

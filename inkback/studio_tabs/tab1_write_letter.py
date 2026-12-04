@@ -12,14 +12,14 @@ from datetime import date
 
 import streamlit as st
 
-import checks
+import reply_checks
 import config
-import materials
-import pipeline
-import runs
-import schemas
-from steps import ALL_STEPS, render
-from steps import persona as persona_step
+import materials_loader
+import run_engine
+import run_folder
+import data_shapes
+from steps import ALL_STEPS, step7_render_handwriting
+from steps import step2_decide_parent_age
 
 
 def as_markdown(text: str) -> str:
@@ -29,7 +29,7 @@ def as_markdown(text: str) -> str:
 
 def show_reply(run_dir) -> None:
     """답장을 편지 모양으로, 그 아래 자동 점검과 기록. 중간에 멈췄으면 멈춘 곳과 까닭."""
-    log = runs.read(run_dir, "run.json")
+    log = run_folder.read(run_dir, "run.json")
     for step in ALL_STEPS:
         entry = log.steps.get(str(step.STEP))
         if entry is None or entry.status != "done":
@@ -38,33 +38,33 @@ def show_reply(run_dir) -> None:
             break
     else:
         with st.container(border=True):
-            st.markdown(as_markdown(render.compose(run_dir)))
+            st.markdown(as_markdown(step7_render_handwriting.compose(run_dir)))
         marks = [
             f":{'green' if result.ok else 'red'}-background[{'○' if result.ok else '×'} {as_markdown(result.label)}]"
-            for result in checks.check(run_dir)
+            for result in reply_checks.check(run_dir)
         ]
         st.markdown("점검  " + "  ".join(marks))
-    st.caption(f"기록: {runs.summary(run_dir)}  |  {run_dir.name}")
+    st.caption(f"기록: {run_folder.summary(run_dir)}  |  {run_dir.name}")
     if st.button("단계 보기에서 열기", help="이 실행을 단계마다 보고, 결과 파일을 고친다"):
         st.session_state["run"] = run_dir.name
-        st.switch_page("studio/step_view.py")
+        st.switch_page("studio_tabs/tab2_step_by_step.py")
 
 
 st.title("편지 쓰기")
-family_ids = materials.list_families()
+family_ids = materials_loader.list_families()
 if not family_ids:
-    st.info("families/에 가족이 없다")
+    st.info("demo_families/에 가족이 없다")
     st.stop()
 
 left, right = st.columns([2, 3], gap="large")
 with left:
     try:
-        family = materials.load_family(st.selectbox("가족", family_ids, format_func=materials.family_label))
+        family = materials_loader.load_family(st.selectbox("가족", family_ids, format_func=materials_loader.family_label))
     except (OSError, ValueError) as error:
         st.error(str(error))
         st.stop()
     age = int(st.number_input("자녀 나이", min_value=1, max_value=130, value=family.child_age_on(date.today()) or 25))
-    persona = persona_step.decide(family, age)
+    persona = step2_decide_parent_age.decide(family, age)
     st.caption(f"→ {persona.year}년, {persona.parent_age}살의 {family.parent_name} ({persona.mode} 모드)")
     text = st.text_area(f"{family.child_name}의 편지", height=220, placeholder=f"{family.relation}, ...")
     fake = st.toggle("가짜 모드 (Claude 대신 예시 답, 무료)", value=not config.has_api_key())
@@ -72,20 +72,20 @@ with left:
         st.warning("API 키가 없다. inkback\\.env에 넣거나 가짜 모드를 켠다.")
 
     if st.button("답장 받기", type="primary", width="stretch"):
-        settings = schemas.Settings(fake=fake)
-        request = schemas.Request(family_id=family.family_id, child_age=age, source="studio", settings=settings)
+        settings = data_shapes.Settings(fake=fake)
+        request = data_shapes.Request(family_id=family.family_id, child_age=age, source="studio", settings=settings)
         try:
-            run_dir = runs.create(request, family, letter_text=text)
+            run_dir = run_folder.create(request, family, letter_text=text)
         except (OSError, ValueError) as error:
             st.error(str(error))
         else:
             with st.spinner("답장을 쓰는 중..."):
-                pipeline.run(run_dir)
+                run_engine.run(run_dir)
             st.session_state["letter_run"] = run_dir.name
 
 with right:
     name = st.session_state.get("letter_run")
-    if name and (runs.RUNS_DIR / name).is_dir():
-        show_reply(runs.RUNS_DIR / name)
+    if name and (run_folder.RUNS_DIR / name).is_dir():
+        show_reply(run_folder.RUNS_DIR / name)
     else:
         st.info("편지를 쓰고 '답장 받기'를 누르면 답장이 여기 나온다.")

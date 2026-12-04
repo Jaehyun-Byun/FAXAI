@@ -1,14 +1,14 @@
-# (2026-12-04) @Jaehyun-Byun 사람이 쓰고 고치는 재료(families/의 가족, letters/의 시험 편지)를 읽어 정해 둔 모양으로 돌려주는 파일입니다.
+# (2026-12-04) @Jaehyun-Byun 사람이 쓰고 고치는 재료(demo_families/의 가족, sample_letters/의 시험 편지)를 읽어 정해 둔 모양으로 돌려주는 파일입니다.
 
 """
 재료 읽기
 
-families/<id>_<이름>/     profile.json, voice.json, memories.json  ->  schemas.Family
-private/<id>_<이름>/      진짜 가족. 모양은 같고 Git에 올라가지 않는다
-letters/<id>_<제목>.txt   머리말(family, age, avoid), --- 줄, 본문  ->  schemas.LetterFile
+demo_families/<id>_<이름>/     profile.json, voice.json, memories.json  ->  data_shapes.Family
+real_families/<id>_<이름>/      진짜 가족. 모양은 같고 Git에 올라가지 않는다
+sample_letters/<id>_<제목>.txt   머리말(family, age, avoid), --- 줄, 본문  ->  data_shapes.LetterFile
 
 family_label()  화면과 터미널에 보일 가족 이름 한 줄
-start_run()     시험 편지 한 통으로 새 실행 폴더를 만든다 (sim, studio가 쓴다)
+start_run()     시험 편지 한 통으로 새 실행 폴더를 만든다 (simulate, studio가 쓴다)
 """
 
 import json
@@ -17,10 +17,10 @@ from pathlib import Path
 from pydantic import ValidationError
 
 import config
-import runs
-import schemas
+import run_folder
+import data_shapes
 
-FAMILY_DIRS = (config.FAMILIES_DIR, config.PRIVATE_DIR)
+FAMILY_DIRS = (config.DEMO_FAMILIES_DIR, config.REAL_FAMILIES_DIR)
 LETTER_KEYS = ("family", "age", "avoid")
 
 
@@ -45,7 +45,7 @@ def list_families() -> list[str]:
     return list(family_folders())
 
 
-def load_family(family_id: str) -> schemas.Family:
+def load_family(family_id: str) -> data_shapes.Family:
     """가족 폴더의 세 파일을 합치고 모양을 확인해 돌려준다."""
     folders = family_folders()
     if family_id not in folders:
@@ -63,9 +63,9 @@ def load_family(family_id: str) -> schemas.Family:
         "memories": _read_json(memories) if memories.exists() else [],
     }
     try:
-        return schemas.Family.model_validate(data)
+        return data_shapes.Family.model_validate(data)
     except ValidationError as error:
-        raise ValueError(schemas.explain(f"families/{folder.name}", error)) from None
+        raise ValueError(data_shapes.explain(f"demo_families/{folder.name}", error)) from None
 
 
 def family_label(family_id: str) -> str:
@@ -78,10 +78,10 @@ def family_label(family_id: str) -> str:
 
 
 def list_letters() -> list[Path]:
-    """letters/ 안의 시험 편지 파일(.txt) 목록."""
-    if not config.LETTERS_DIR.is_dir():
+    """sample_letters/ 안의 시험 편지 파일(.txt) 목록."""
+    if not config.SAMPLE_LETTERS_DIR.is_dir():
         return []
-    return sorted(config.LETTERS_DIR.glob("*.txt"))
+    return sorted(config.SAMPLE_LETTERS_DIR.glob("*.txt"))
 
 
 def find_letter(key: str) -> Path:
@@ -95,7 +95,7 @@ def find_letter(key: str) -> Path:
     return matches[0]
 
 
-def load_letter(path: Path) -> schemas.LetterFile:
+def load_letter(path: Path) -> data_shapes.LetterFile:
     """머리말과 본문을 읽는다. 같은 이름의 사진(s05_사진.jpg 등)이 있으면 함께 묶는다."""
     lines = path.read_text(encoding="utf-8").splitlines()
     if "---" not in lines:
@@ -114,7 +114,7 @@ def load_letter(path: Path) -> schemas.LetterFile:
         header[key] = value.strip()
 
     letter_id, _, title = path.stem.partition("_")
-    photo = next((path.with_suffix(s) for s in schemas.FAX_SUFFIXES if path.with_suffix(s).exists()), None)
+    photo = next((path.with_suffix(s) for s in data_shapes.FAX_SUFFIXES if path.with_suffix(s).exists()), None)
     data = {
         "letter_id": letter_id,
         "title": title,
@@ -125,35 +125,35 @@ def load_letter(path: Path) -> schemas.LetterFile:
         "photo": photo,
     }
     try:
-        return schemas.LetterFile.model_validate(data)
+        return data_shapes.LetterFile.model_validate(data)
     except ValidationError as error:
-        raise ValueError(schemas.explain(path.name, error)) from None
+        raise ValueError(data_shapes.explain(path.name, error)) from None
 
 
 def start_run(
-    letter: schemas.LetterFile,
+    letter: data_shapes.LetterFile,
     *,
     child_age: int | None = None,
-    settings: schemas.Settings | None = None,
+    settings: data_shapes.Settings | None = None,
     photo: bool = False,
     source: str = "sim",
 ) -> Path:
     """시험 편지로 새 실행 폴더를 만든다. 자녀 나이는 바꿔 볼 수 있고, photo=True면 글 대신 사진을 넣는다.
     편지의 avoid(답장에 나오면 안 되는 말)는 주문서에 옮겨 자동 점검이 쓴다."""
-    request = schemas.Request(
+    request = data_shapes.Request(
         family_id=letter.family_id,
         child_age=child_age or letter.child_age,
         source=source,
         letter_id=letter.letter_id,
         avoid=letter.avoid,
-        settings=settings or schemas.Settings(),
+        settings=settings or data_shapes.Settings(),
     )
     family = load_family(letter.family_id)
     if photo or not letter.text:
         if letter.photo is None:
             raise ValueError(f"{letter.letter_id}에는 사진이 없다")
-        return runs.create(request, family, fax=(letter.photo.name, letter.photo.read_bytes()))
-    return runs.create(request, family, letter_text=letter.text)
+        return run_folder.create(request, family, fax=(letter.photo.name, letter.photo.read_bytes()))
+    return run_folder.create(request, family, letter_text=letter.text)
 
 
 def _read_json(path: Path):

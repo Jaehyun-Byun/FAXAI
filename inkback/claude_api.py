@@ -4,7 +4,7 @@
 Claude 부르기
 
 parse()    지시문을 보내고, 정해 둔 모양(schemas의 pydantic 모양)으로 검사된 답을 받는다
-track()    그동안 부른 모델과 토큰 수를 모은다 (runs.run_step이 run.json에 남긴다)
+track()    그동안 부른 모델과 토큰 수를 모은다 (run_folder.run_step이 run.json에 남긴다)
 faking()   이 안에서는 Claude 대신 단계가 건넨 예시 답을 돌려준다 (가짜 모드: API 키, 비용 없이 흐름 시험)
 """
 

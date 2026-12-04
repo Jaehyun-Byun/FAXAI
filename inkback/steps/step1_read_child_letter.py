@@ -11,7 +11,7 @@
 
 from pathlib import Path
 
-import runs
+import run_folder
 
 STEP = 1
 NAME = "자녀 편지 읽기"
@@ -35,5 +35,5 @@ def run(run_dir: Path) -> Path:
         text = typed.read_text(encoding="utf-8").strip()
         if not text:
             raise ValueError("letter_in.txt가 비어 있다")
-        return runs.write(run_dir, OUTPUT, {"text": text, "method": "typed"})
+        return run_folder.write(run_dir, OUTPUT, {"text": text, "method": "typed"})
     raise NotImplementedError("사진 편지 읽기는 개발 4단계에서 만든다. 지금은 글 편지로 실행하거나 '예시로 채우기'를 쓴다")

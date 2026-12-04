@@ -1,14 +1,14 @@
-# (2026-12-04) @Jaehyun-Byun 편지를 한 줄 명령으로 엔진에 넣고, 답장을 편지 모양과 자동 점검으로 보여 주는 시뮬레이터입니다. 실행: python sim.py s01
+# (2026-12-04) @Jaehyun-Byun 편지를 한 줄 명령으로 엔진에 넣고, 답장을 편지 모양과 자동 점검으로 보여 주는 시뮬레이터입니다. 실행: python simulate.py s01
 
 """
 시뮬레이터: 한 줄로 돌리고 편지로 읽기 (inkback 폴더에서)
 
-python sim.py s01                 시험 편지 한 통 (letters/의 s01)
-python sim.py s01 s03             여러 통
-python sim.py all                 letters/ 전체
-python sim.py s01 --dry           4단계 지시서까지만 만들고 보여 준다 (무료, 바로)
-python sim.py s01 --fake          가짜 모드: Claude 대신 예시 답을 쓴다 (무료, 흐름 시험)
-python sim.py "엄마 나 잠이 안 와" --family p01 --age 25      직접 쓴 편지
+python simulate.py s01                 시험 편지 한 통 (sample_letters/의 s01)
+python simulate.py s01 s03             여러 통
+python simulate.py all                 sample_letters/ 전체
+python simulate.py s01 --dry           4단계 지시서까지만 만들고 보여 준다 (무료, 바로)
+python simulate.py s01 --fake          가짜 모드: Claude 대신 예시 답을 쓴다 (무료, 흐름 시험)
+python simulate.py "엄마 나 잠이 안 와" --family p01 --age 25      직접 쓴 편지
 
 더 고르기: --age 자녀 나이, --prompt 지시서 (v1 또는 reply_v1.txt), --effort 생각 깊이
 실행 폴더는 out/runs/에 남는다. studio의 '단계 보기'에서 같은 실행을 열어 단계마다 볼 수 있다.
@@ -21,14 +21,14 @@ from functools import partial
 from pathlib import Path
 from typing import get_args
 
-import checks
+import reply_checks
 import config
-import materials
-import pipeline
-import runs
-import schemas
-from steps import ALL_STEPS, render
-from steps import persona as persona_step
+import materials_loader
+import run_engine
+import run_folder
+import data_shapes
+from steps import ALL_STEPS, step7_render_handwriting
+from steps import step2_decide_parent_age
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry", action="store_true", help="4단계 지시서까지만 만든다 (API 없음)")
     parser.add_argument("--fake", action="store_true", help="가짜 모드: Claude 대신 예시 답을 쓴다 (API 없음)")
     parser.add_argument("--prompt", metavar="지시서", help="답장 지시서 (예: v1, reply_v1.txt)")
-    parser.add_argument("--effort", choices=get_args(schemas.Effort), help="답장을 쓸 때 생각 깊이")
+    parser.add_argument("--effort", choices=get_args(data_shapes.Effort), help="답장을 쓸 때 생각 깊이")
     args = parser.parse_args(argv)
 
     try:
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     for label, make in jobs:
         run_dir = make()
         print(_header(label, run_dir), flush=True)
-        results = pipeline.run(run_dir, until=4 if args.dry else None)
+        results = run_engine.run(run_dir, until=4 if args.dry else None)
         report, finished = _report(run_dir, results, dry=args.dry)
         print(report + "\n", flush=True)
         if not finished:
@@ -67,43 +67,43 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if stopped else 0
 
 
-def _settings(args) -> schemas.Settings:
+def _settings(args) -> data_shapes.Settings:
     """명령줄의 --prompt, --effort, --fake를 실행 설정으로. 안 준 것은 .env의 기본값."""
     values = {"fake": args.fake}
     if args.prompt:
         name = args.prompt if args.prompt.endswith(".txt") else f"reply_{args.prompt}.txt"
-        if not (config.PROMPTS_DIR / name).is_file():
-            have = ", ".join(path.name for path in sorted(config.PROMPTS_DIR.glob("reply_*.txt")))
-            raise ValueError(f"지시서 prompts/{name}이(가) 없다 (있는 지시서: {have})")
+        if not (config.REPLY_PROMPTS_DIR / name).is_file():
+            have = ", ".join(path.name for path in sorted(config.REPLY_PROMPTS_DIR.glob("reply_*.txt")))
+            raise ValueError(f"지시서 reply_prompts/{name}이(가) 없다 (있는 지시서: {have})")
         values["reply_prompt"] = name
     if args.effort:
         values["effort"] = args.effort
-    return schemas.Settings(**values)
+    return data_shapes.Settings(**values)
 
 
-def _jobs(args, settings: schemas.Settings) -> list[tuple[str, partial]]:
+def _jobs(args, settings: data_shapes.Settings) -> list[tuple[str, partial]]:
     """돌릴 편지마다 (이름, 실행 폴더를 만드는 함수). 틀린 id는 아무것도 만들기 전에 알린다."""
     if args.family:
-        family = materials.load_family(args.family)
+        family = materials_loader.load_family(args.family)
         age = args.age or family.child_age_on(date.today())
         if age is None:
             raise ValueError(f"가족 {args.family}의 자녀 생일이 없다. --age를 준다")
-        request = schemas.Request(family_id=family.family_id, child_age=age, source="sim", settings=settings)
-        return [("직접 쓴 편지", partial(runs.create, request, family, letter_text=" ".join(args.letters)))]
+        request = data_shapes.Request(family_id=family.family_id, child_age=age, source="sim", settings=settings)
+        return [("직접 쓴 편지", partial(run_folder.create, request, family, letter_text=" ".join(args.letters)))]
 
-    paths = materials.list_letters() if args.letters == ["all"] else [materials.find_letter(key) for key in args.letters]
-    letters = [materials.load_letter(path) for path in paths]
+    paths = materials_loader.list_letters() if args.letters == ["all"] else [materials_loader.find_letter(key) for key in args.letters]
+    letters = [materials_loader.load_letter(path) for path in paths]
     return [
-        (path.stem, partial(materials.start_run, letter, child_age=args.age, settings=settings, source="sim"))
+        (path.stem, partial(materials_loader.start_run, letter, child_age=args.age, settings=settings, source="sim"))
         for path, letter in zip(paths, letters)
     ]
 
 
 def _header(label: str, run_dir: Path) -> str:
     """━━ s01_취업 → p01 박선영 (1990년, 25살, 기억 모드)"""
-    request = runs.read(run_dir, "request.json")
-    family = runs.read(run_dir, "family.json")
-    persona = persona_step.decide(family, request.child_age)
+    request = run_folder.read(run_dir, "request.json")
+    family = run_folder.read(run_dir, "family.json")
+    persona = step2_decide_parent_age.decide(family, request.child_age)
     who = f"{persona.year}년, {persona.parent_age}살, {persona.mode} 모드"
     return f"━━ {label} → {family.family_id} {family.parent_name} ({who})"
 
@@ -119,10 +119,10 @@ def _report(run_dir: Path, results: list, *, dry: bool) -> tuple[str, bool]:
         if result.status == "error":
             lines.append(result.message.rstrip())
     elif dry:
-        lines.append(runs.read(run_dir, "prompt.txt").rstrip())
+        lines.append(run_folder.read(run_dir, "prompt.txt").rstrip())
     else:
-        lines += [render.compose(run_dir), "", "점검  " + checks.line(checks.check(run_dir))]
-    lines += ["기록  " + runs.summary(run_dir), f"저장  {run_dir}"]
+        lines += [step7_render_handwriting.compose(run_dir), "", "점검  " + reply_checks.line(reply_checks.check(run_dir))]
+    lines += ["기록  " + run_folder.summary(run_dir), f"저장  {run_dir}"]
     return "\n".join(lines), stopped is None
 
 

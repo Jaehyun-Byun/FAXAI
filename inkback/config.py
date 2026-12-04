@@ -12,10 +12,10 @@ ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env", override=True)
 
 # 폴더 위치
-PROMPTS_DIR = ROOT / "prompts"  # 답장 지시서 (reply_v1.txt 등)
-FAMILIES_DIR = ROOT / "families"  # 시험용 가족 (Git에 올라간다)
-PRIVATE_DIR = ROOT / "private"  # 진짜 가족. 모양은 families/와 같고 Git에 올라가지 않는다
-LETTERS_DIR = ROOT / "letters"  # 시험 편지
+REPLY_PROMPTS_DIR = ROOT / "reply_prompts"  # 답장 지시서 (reply_v1.txt 등)
+DEMO_FAMILIES_DIR = ROOT / "demo_families"  # 시험용 가족 (Git에 올라간다)
+REAL_FAMILIES_DIR = ROOT / "real_families"  # 진짜 가족. 모양은 demo_families/와 같고 Git에 올라가지 않는다
+SAMPLE_LETTERS_DIR = ROOT / "sample_letters"  # 시험 편지
 OUT_DIR = ROOT / "out"  # 실행 결과 (Git에 올라가지 않는다)
 
 # 사용할 Claude 모델. .env에서 바꿀 수 있다.
@@ -29,7 +29,7 @@ VERIFY_MODEL = os.getenv("INKBACK_VERIFY_MODEL", "claude-haiku-5-5")
 # 지금 모델은 temperature를 받지 않아서, 답장 품질은 이 값과 지시문으로 조절한다.
 GENERATE_EFFORT = os.getenv("INKBACK_GENERATE_EFFORT", "high")
 
-# 답장 지시문 템플릿 (prompts/ 안의 파일 이름). 새 버전과 비교할 때 바꾼다.
+# 답장 지시문 템플릿 (reply_prompts/ 안의 파일 이름). 새 버전과 비교할 때 바꾼다.
 PROMPT_TEMPLATE = os.getenv("INKBACK_PROMPT", "reply_v1.txt")
 
 

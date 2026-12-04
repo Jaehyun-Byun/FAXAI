@@ -27,15 +27,15 @@ for pkg in ("anthropic", "dotenv", "pydantic", "jinja2", "pytest", "streamlit"):
     except ImportError:
         report(False, f"패키지 {pkg}", "requirements.txt로 설치 필요")
 
-# 3. 재료 (families/, private/, letters/): 모양이 틀린 파일이 있으면 어디가 틀렸는지 보여 준다
+# 3. 재료 (demo_families/, real_families/, sample_letters/): 모양이 틀린 파일이 있으면 어디가 틀렸는지 보여 준다
 import config  # noqa: E402
-import materials  # noqa: E402
+import materials_loader  # noqa: E402
 
 try:
-    family_ids = materials.list_families()
+    family_ids = materials_loader.list_families()
     for family_id in family_ids:
-        materials.load_family(family_id)
-    letters = [materials.load_letter(path) for path in materials.list_letters()]
+        materials_loader.load_family(family_id)
+    letters = [materials_loader.load_letter(path) for path in materials_loader.list_letters()]
     report(bool(family_ids), "재료", f"가족 {len(family_ids)}, 시험 편지 {len(letters)}")
 except (OSError, ValueError) as error:
     report(False, "재료", str(error))

@@ -2,20 +2,20 @@
 
 import pytest
 
-import runs
-import schemas
+import run_folder
+import data_shapes
 from conftest import CARD, LETTER_TEXT
-from steps import build_prompt, persona, read_letter
+from steps import step4_build_prompt, step2_decide_parent_age, step1_read_child_letter
 
 
 def prompt_for(new_run, cards=(CARD,), **changes) -> str:
     """1, 2단계를 돌리고 3단계 결과(기억 카드)를 넣은 뒤 4단계 지시문을 만든다."""
     run_dir = new_run(**changes)
-    read_letter.run(run_dir)
-    persona.run(run_dir)
-    runs.write(run_dir, "memories.json", {"top_k": list(cards)})
-    build_prompt.run(run_dir)
-    return runs.read(run_dir, "prompt.txt")
+    step1_read_child_letter.run(run_dir)
+    step2_decide_parent_age.run(run_dir)
+    run_folder.write(run_dir, "memories.json", {"top_k": list(cards)})
+    step4_build_prompt.run(run_dir)
+    return run_folder.read(run_dir, "prompt.txt")
 
 
 def test_prompt_memory_mode(new_run):
@@ -59,11 +59,11 @@ def test_prompt_without_life_at_that_age(new_run):
 
 
 def test_prompt_template_comes_from_request(new_run):
-    run_dir = new_run(settings=schemas.Settings(reply_prompt="reply_v9.txt", effort="high"))
-    read_letter.run(run_dir)
-    persona.run(run_dir)
-    runs.write(run_dir, "memories.json", {"top_k": []})
+    run_dir = new_run(settings=data_shapes.Settings(reply_prompt="reply_v9.txt", effort="high"))
+    step1_read_child_letter.run(run_dir)
+    step2_decide_parent_age.run(run_dir)
+    run_folder.write(run_dir, "memories.json", {"top_k": []})
     with pytest.raises(FileNotFoundError) as error:
-        build_prompt.run(run_dir)
-    assert "prompts/reply_v9.txt이(가) 없다" in str(error.value)
+        step4_build_prompt.run(run_dir)
+    assert "reply_prompts/reply_v9.txt이(가) 없다" in str(error.value)
     assert "있는 지시서: reply_v1.txt" in str(error.value)

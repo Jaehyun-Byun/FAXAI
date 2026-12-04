@@ -9,12 +9,12 @@
 만드는 것: 실행 폴더의 letter.png (팩스로 보낼 fax_out.tiff도 함께)
 대역:    손글씨 대신 편지 모양 글 reply.md (진짜 렌더를 만들면 stand_in을 지운다)
 
-compose()는 편지의 순서(본문, 서명, P.S.)를 정한다. 대역, sim, studio가 같이 쓰고, 진짜 렌더도 이 순서를 따른다.
+compose()는 편지의 순서(본문, 서명, P.S.)를 정한다. 대역, simulate, studio가 같이 쓰고, 진짜 렌더도 이 순서를 따른다.
 """
 
 from pathlib import Path
 
-import runs
+import run_folder
 
 STEP = 7
 NAME = "손글씨 렌더"
@@ -42,14 +42,14 @@ def stand_in(run_dir: Path) -> Path:
 
     진짜 렌더가 없는 동안 run 대신 돈다. letter.png 대신 reply.md를 만들고, 만든 이름은 run.json에 남는다.
     """
-    return runs.write(run_dir, "reply.md", compose(run_dir) + "\n")
+    return run_folder.write(run_dir, "reply.md", compose(run_dir) + "\n")
 
 
 def compose(run_dir: Path) -> str:
     """답장을 편지 모양 글로 놓는다: 본문, 서명("1990년, 스물다섯의 엄마가"), P.S."""
-    family = runs.read(run_dir, "family.json")
-    persona = runs.read(run_dir, "persona.json")
-    reply = runs.read(run_dir, "reply.json")
+    family = run_folder.read(run_dir, "family.json")
+    persona = run_folder.read(run_dir, "persona.json")
+    reply = run_folder.read(run_dir, "reply.json")
     sign = f"{persona.year}년, {_korean_age(persona.parent_age)}의 {_with_subject(family.relation)}"
     return f"{reply.body.strip()}\n\n{sign}\n\nP.S. {reply.ps.strip()}"
 

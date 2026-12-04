@@ -1,4 +1,4 @@
-# (2026-11-29) @Jaehyun-Byun 5단계 답장 생성: 지시문대로 부모의 말투로 답장을 쓴다. 개발 1단계에서 구현했고, Claude 부르기는 claude.py에 맡깁니다.
+# (2026-11-29) @Jaehyun-Byun 5단계 답장 생성: 지시문대로 부모의 말투로 답장을 쓴다. 개발 1단계에서 구현했고, Claude 부르기는 claude_api.py에 맡깁니다.
 
 """
 5. 답장 생성
@@ -11,10 +11,10 @@
 
 from pathlib import Path
 
-import claude
+import claude_api
 import config
-import runs
-import schemas
+import run_folder
+import data_shapes
 
 STEP = 5
 NAME = "답장 생성"
@@ -28,7 +28,7 @@ PHASE = 1  # 개발 몇 단계에서 만드는지
 ASK = "[자녀 편지]에 답장을 써 줘."
 
 # 결과 예시: studio의 "예시로 채우기"와 가짜 모드의 답으로 쓴다.
-# families/p01_박선영과 s01 편지로 실제로 받은 답장이다 (2026-12-03)
+# demo_families/p01_박선영과 s01 편지로 실제로 받은 답장이다 (2026-12-03)
 EXAMPLE = {
     "body": (
         "민지야, 잠이 안 온다니 엄마 마음이 다 짠허다. 원서를 몇 번이나 떨어졌는지 모르겠다고 했지. 괜찮아, 천천히 해. 늦는다고 지는 거 아니거든.\n\n"
@@ -44,13 +44,13 @@ EXAMPLE = {
 
 def run(run_dir: Path) -> Path:
     """INPUTS를 읽어 OUTPUT을 만들고 그 경로를 돌려준다."""
-    request = runs.read(run_dir, "request.json")
-    draft = claude.parse(
+    request = run_folder.read(run_dir, "request.json")
+    draft = claude_api.parse(
         model=config.GENERATE_MODEL,
-        system=runs.read(run_dir, "prompt.txt"),
+        system=run_folder.read(run_dir, "prompt.txt"),
         user=ASK,
-        output_format=schemas.Draft,
+        output_format=data_shapes.Draft,
         example=EXAMPLE,
         effort=request.settings.effort,
     )
-    return runs.write(run_dir, OUTPUT, draft)
+    return run_folder.write(run_dir, OUTPUT, draft)

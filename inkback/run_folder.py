@@ -3,14 +3,14 @@
 """
 실행 폴더 다루기
 
-create()     새 실행 폴더에 주문서, 가족 사본, 들어온 편지를 넣는다 (sim, studio가 쓴다)
+create()     새 실행 폴더에 주문서, 가족 사본, 들어온 편지를 넣는다 (simulate, studio가 쓴다)
 read()       파일을 읽고 schemas의 모양으로 확인한다
 write()      모양을 확인한 뒤 파일을 쓴다
 run_step()   단계 하나를 실행하고 결과(상태, 걸린 시간, 토큰, 대역 여부)를 run.json에 남긴다
 output_of()  단계가 만든 파일을 찾는다 (대역이 다른 이름으로 만든 파일도)
 summary()    실행 기록 한 줄: 걸린 시간, 토큰, 지시서, 생각 깊이, 대역이 돈 단계
 
-서버처럼 이 파일을 못 쓰는 쪽은 같은 이름과 모양으로 파일을 직접 넣은 뒤 pipeline.py를 부르면 된다.
+서버처럼 이 파일을 못 쓰는 쪽은 같은 이름과 모양으로 파일을 직접 넣은 뒤 run_engine.py를 부르면 된다.
 """
 
 import inspect
@@ -24,9 +24,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
-import claude
+import claude_api
 import config
-import schemas
+import data_shapes
 
 RUNS_DIR = config.OUT_DIR / "runs"
 
@@ -42,8 +42,8 @@ class StepResult:
 
 
 def create(
-    request: schemas.Request,
-    family: schemas.Family,
+    request: data_shapes.Request,
+    family: data_shapes.Family,
     *,
     letter_text: str | None = None,
     fax: tuple[str, bytes] | None = None,
@@ -56,8 +56,8 @@ def create(
         raise ValueError("편지는 글이나 사진 중 하나만 넣는다")
     if letter_text is not None and not letter_text.strip():
         raise ValueError("편지 내용이 비어 있다")
-    if fax is not None and Path(fax[0]).suffix.lower() not in schemas.FAX_SUFFIXES:
-        raise ValueError(f"사진 편지는 {', '.join(schemas.FAX_SUFFIXES)} 파일만 받는다")
+    if fax is not None and Path(fax[0]).suffix.lower() not in data_shapes.FAX_SUFFIXES:
+        raise ValueError(f"사진 편지는 {', '.join(data_shapes.FAX_SUFFIXES)} 파일만 받는다")
     if request.family_id != family.family_id:
         raise ValueError(f"주문서의 가족({request.family_id})과 가족 데이터({family.family_id})가 다르다")
 
@@ -69,7 +69,7 @@ def create(
     else:
         filename, data = fax
         (run_dir / f"fax_in{Path(filename).suffix.lower()}").write_bytes(data)
-    write(run_dir, "run.json", schemas.RunLog(run_id=run_dir.name, created_at=datetime.now()))
+    write(run_dir, "run.json", data_shapes.RunLog(run_id=run_dir.name, created_at=datetime.now()))
     return run_dir
 
 
@@ -95,19 +95,19 @@ def read(run_dir: Path, name: str):
     if not path.exists():
         raise FileNotFoundError(f"{name}이(가) 없다. {_how_to_get(name)}")
     text = path.read_text(encoding="utf-8")
-    shape = schemas.RUN_FILES.get(name)
+    shape = data_shapes.RUN_FILES.get(name)
     if shape is None:
         return text
     try:
         return shape.model_validate_json(text)
     except ValidationError as error:
-        raise ValueError(schemas.explain(name, error)) from None
+        raise ValueError(data_shapes.explain(name, error)) from None
 
 
 def write(run_dir: Path, name: str, data) -> Path:
     """모양을 확인한 뒤 실행 폴더에 쓰고 그 경로를 돌려준다. data는 모양 객체, dict, JSON 글자 모두 된다."""
     path = run_dir / name
-    shape = schemas.RUN_FILES.get(name)
+    shape = data_shapes.RUN_FILES.get(name)
     if shape is None:
         path.write_text(str(data), encoding="utf-8")
         return path
@@ -119,7 +119,7 @@ def write(run_dir: Path, name: str, data) -> Path:
         else:
             obj = shape.model_validate(data.model_dump() if isinstance(data, BaseModel) else data)
     except ValidationError as error:
-        raise ValueError(schemas.explain(name, error)) from None
+        raise ValueError(data_shapes.explain(name, error)) from None
     path.write_text(json.dumps(obj.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path
 
@@ -138,7 +138,7 @@ def run_step(step, run_dir: Path) -> StepResult:
         result = StepResult("missing_input", f"{names}이(가) 없다. {_how_to_get(missing[0])}")
     else:
         try:
-            with claude.track() as calls, claude.faking(_is_fake(run_dir)):
+            with claude_api.track() as calls, claude_api.faking(_is_fake(run_dir)):
                 out, stand_in = _run(step, run_dir)
             note = f" (대역: {stand_in_note(step)})" if stand_in else ""
             result = StepResult("done", f"{Path(out).name} 생성{note}", output=Path(out).name, stand_in=stand_in)
@@ -205,12 +205,12 @@ def _is_fake(run_dir: Path) -> bool:
         return False
 
 
-def _log(run_dir: Path) -> schemas.RunLog:
+def _log(run_dir: Path) -> data_shapes.RunLog:
     """run.json을 읽는다. 없거나 깨졌으면 빈 기록으로 새로 시작한다."""
     try:
         return read(run_dir, "run.json")
     except (FileNotFoundError, ValueError):
-        return schemas.RunLog(run_id=run_dir.name, created_at=datetime.now())
+        return data_shapes.RunLog(run_id=run_dir.name, created_at=datetime.now())
 
 
 def _version(reply_prompt: str) -> str:
@@ -219,7 +219,7 @@ def _version(reply_prompt: str) -> str:
 
 
 def _how_to_get(name: str) -> str:
-    if any(name in option.split("|") or name == option for option in schemas.CALLER_FILES):
+    if any(name in option.split("|") or name == option for option in data_shapes.CALLER_FILES):
         return "실행을 만들 때 함께 넣는다"
     return "앞 단계를 먼저 실행한다"
 
@@ -227,7 +227,7 @@ def _how_to_get(name: str) -> str:
 def _record(run_dir: Path, step, result: StepResult) -> None:
     """run.json에 이 단계의 마지막 결과를 남긴다. run.json이 없거나 깨졌으면 새로 시작한다."""
     log = _log(run_dir)
-    log.steps[str(step.STEP)] = schemas.StepLog(
+    log.steps[str(step.STEP)] = data_shapes.StepLog(
         name=step.NAME,
         status=result.status,
         message=_last_line(result.message),
@@ -235,7 +235,7 @@ def _record(run_dir: Path, step, result: StepResult) -> None:
         stand_in=result.stand_in,
         seconds=result.seconds,
         at=datetime.now(),
-        calls=[schemas.Call(**call) for call in result.calls],
+        calls=[data_shapes.Call(**call) for call in result.calls],
     )
     write(run_dir, "run.json", log)
 
@@ -246,7 +246,7 @@ def _last_line(message: str) -> str:
     return lines[-1][:500] if lines else ""
 
 
-def _new_folder(request: schemas.Request) -> Path:
+def _new_folder(request: data_shapes.Request) -> Path:
     """이름만 보고 무엇을 돌렸는지 알 수 있게 짓는다: 날짜-시각_시험편지_가족_지시서버전."""
     parts = [
         datetime.now().strftime("%Y%m%d-%H%M%S"),
