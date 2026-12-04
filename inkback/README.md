@@ -1,26 +1,62 @@
-<!-- (2026-11-29) @Jaehyun-Byun inkback 답장 생성 엔진의 소개와 설치, 실행 방법을 정리한 문서입니다. -->
+<!-- (2026-11-29) @Jaehyun-Byun inkback 답장 생성 엔진의 지도입니다. 어디에 무엇이 있고, 어떻게 시험하고, 무엇을 고치면 답장이 바뀌는지 정리했습니다. -->
 
 # inkback
 
 자녀의 손편지 팩스를 받아, **그 나이의 부모가 쓴 답장 팩스**를 돌려주는 답장 생성 엔진입니다.
 
+## 한눈에 보기
+
+편지 한 통을 처리할 때마다 `out/runs/` 아래에 **실행 폴더**가 하나 생기고, 단계 7개가 그 폴더 안의 파일을 차례로 채웁니다.
+
 ```
-fax_in.png  →  [1 편지 읽기 → 2 Persona → 3 기억 검색 → 4 Prompt → 5 생성 → 6 검증 → 7 렌더]  →  fax_out.tiff
+families/  letters/  prompts/                    재료: 사람이 쓰고 고친다
+      │
+      ▼  sim, studio, 서버가 실행 폴더를 만든다
+out/runs/<날짜-시각_편지_가족_지시서>/
+  request.json  family.json  letter_in.txt (또는 fax_in.*)          부르는 쪽이 넣는다
+      │
+      ▼  pipeline.py가 단계 1~7을 차례로 돌린다
+  letter.json → persona.json → memories.json → prompt.txt → draft.json → reply.json → letter.png
+  run.json                                       단계마다 결과, 걸린 시간, 토큰, 대역 여부 (자동 기록)
 ```
 
-## 폴더
+아직 없는 단계(3 기억 검색, 6 근거 검증, 7 손글씨)는 **대역**이 자리를 지켜서 편지는 늘 끝까지 간다. 대역은 그 단계 파일 안에 있고, 진짜 단계가 완성되면 대역만 지운다.
 
-| 경로 | 내용 |
+| 단계 | 대역이 하는 일 |
 |---|---|
-| `pipeline.py` | 7단계를 순서대로 실행하는 진입점 |
-| `config.py` | 경로와 모델 설정 (값은 `.env`로 덮어쓰기) |
-| `steps/` | 단계 하나 = 파일 하나 (`read_letter.py` ~ `render.py`) |
-| `prompts/` | 지시문 파일 (`reply_v1.txt`, `verify_v1.txt` ...) |
-| `data/` | 기억 카드, 말투 프로필 (가상 데이터) |
-| `samples/` | 시험용 편지 이미지 |
-| `out/` | 단계별 결과 파일 (Git 제외) |
-| `scripts/check_setup.py` | 0단계 준비 점검 |
-| `tests/` | 단계별 테스트 |
+| 3 기억 검색 | 그 나이까지의 기억 카드를 가까운 나이부터 모두 넘긴다 (그 뒤의 일은 모른다) |
+| 6 근거 검증 | 검증 없이 초안을 그대로 답장으로 넘긴다 |
+| 7 손글씨 렌더 | 편지 모양 글을 `reply.md`로 쓴다 (`letter.png` 대신) |
+
+## 폴더 지도
+
+**재료: 누구나 고친다**
+
+| 경로 | 무엇 |
+|---|---|
+| `families/<id>_<이름>/` | 시험용 가족. 가족 하나 = 폴더 하나 |
+| `private/` | 진짜 가족. 모양은 `families/`와 같고 Git에 올라가지 않는다 |
+| `letters/` | 시험 편지 (`s01_취업.txt` ...) |
+| `prompts/` | 답장 지시서 (`reply_v1.txt`) |
+
+**코드: 개발할 때 고친다**
+
+| 경로 | 무엇 |
+|---|---|
+| `sim.py` | 시뮬레이터. 편지를 한 줄 명령으로 넣고 답장을 편지 모양으로 읽는다 |
+| `studio.py`, `studio/` | 화면. 탭 하나 = 파일 하나 (`write_letter.py` 편지 쓰기, `step_view.py` 단계 보기) |
+| `pipeline.py` | 엔진의 문. sim, studio, 서버가 모두 이 문으로 들어온다 |
+| `steps/` | 단계 하나 = 파일 하나, 대역 포함 (`read_letter.py` ~ `render.py`) |
+| `schemas.py` | 오가는 파일의 모양 사전. 칸 이름은 서버 표와 같다 |
+| `runs.py` | 실행 폴더 만들기, 모양 검사하며 읽고 쓰기, 단계 기록 |
+| `materials.py` | 재료 읽기, 시험 편지로 실행 만들기 |
+| `claude.py` | Claude API를 부르는 유일한 곳 (거절, 잘림, 토큰 기록, 가짜 모드를 여기서 처리) |
+| `checks.py` | 답장 자동 점검 (분량, 호칭, P.S. 질문, 금지어, 기억 카드 수) |
+| `config.py` | 경로와 기본 설정 (`.env`로 덮어쓰기) |
+| `tests/` | 약속 테스트와 단계별 테스트 |
+| `scripts/check_setup.py` | 준비 점검 |
+
+**엔진이 만든다**: `out/runs/` 실행 폴더. 편지 한 통 = 폴더 하나 (Git 제외)
 
 ## 처음 설치 (FAXAI 루트에서)
 
@@ -34,55 +70,165 @@ uv pip install --python .venv\Scripts\python.exe -r inkback\requirements.txt
 1. [Anthropic Console](https://platform.claude.com)에서 API 키를 발급한다.
 2. `inkback\.env`를 열어 `ANTHROPIC_API_KEY=` 뒤에 붙여 넣는다. (`.env`는 Git에 올라가지 않는다.)
 
-## 점검과 실행 (inkback 폴더에서)
+## 점검 (inkback 폴더에서)
 
 ```powershell
-..\.venv\Scripts\python.exe scripts\check_setup.py   # 준비 점검, 모두 [통과]면 0단계 완료
-..\.venv\Scripts\python.exe -m pytest tests -q        # 테스트
-..\.venv\Scripts\python.exe pipeline.py               # 전체 실행 (아직 만든 단계까지만)
+..\.venv\Scripts\python.exe scripts\check_setup.py   # Python, 패키지, 재료, API 키, Claude 연결. 모두 [통과]면 끝
 ```
 
-## 단계별 테스트 화면 (inkback studio)
+## 시험하는 세 가지 방법
+
+**가짜 모드**: Claude 대신 정해 둔 예시 답(실제로 받았던 답장 한 통)을 쓴다. API 키 없이, 돈 없이 흐름 전체를 시험할 때 쓴다. 키가 없으면 studio는 가짜 모드가 켜진 채로 열린다.
+
+### 1. 터미널로: sim
+
+```powershell
+..\.venv\Scripts\python.exe sim.py s01                 # 시험 편지 한 통 (진짜 Claude)
+..\.venv\Scripts\python.exe sim.py s01 --fake          # 가짜 모드 (무료)
+..\.venv\Scripts\python.exe sim.py s01 --dry           # 4단계 지시서까지만 만들고 보여 준다 (무료, 바로)
+..\.venv\Scripts\python.exe sim.py all --fake          # letters/ 전체
+..\.venv\Scripts\python.exe sim.py "엄마 나 잠이 안 와" --family p01 --age 25   # 직접 쓴 편지
+```
+
+더 고르기: `--age` 자녀 나이, `--prompt v2` 지시서, `--effort low` 생각 깊이. 편지마다 이렇게 나온다.
+
+```
+━━ s01_취업 → p01 박선영 (1990년, 25살, 기억 모드)
+민지야, 잠이 안 온다니 엄마 마음이 다 짠허다. ...
+
+1990년, 스물다섯의 엄마가
+
+P.S. 민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?
+
+점검  ○ 445자  ○ 호칭 시작  ○ P.S. 질문  ○ 금지어 없음  ○ 카드 3장
+기록  18초, 토큰 3,259, 지시서 v1, 깊이 high, 대역 3 6 7
+저장  out\runs\20261204-153000_s01_p01_v1
+```
+
+**점검**은 지시서 규칙 중 바로 셀 수 있는 것만 본다 (본문 400~600자, 호칭으로 시작, P.S.는 질문, 시험 편지의 `avoid` 말, 기억 카드 2~3장). 답장이 좋은지는 사람이 읽고 판단한다.
+
+### 2. 화면으로: studio
 
 ```powershell
 ..\.venv\Scripts\python.exe -m streamlit run studio.py
 ```
 
-브라우저에서 <http://localhost:8501>이 열린다.
+브라우저에서 <http://localhost:8501>이 열린다. 위쪽에 탭이 둘 있다.
 
-1. 왼쪽에서 편지 사진(jpg, png)을 올리고 **새 실행 만들기**를 누른다. `out/runs/<날짜-시각>/`에 실행 폴더가 생긴다.
-2. 단계마다 **이 단계 실행**으로 하나씩 돌리거나, **1단계부터 끝까지 실행**을 누른다.
-3. 결과 파일(JSON, 텍스트)은 화면에서 바로 고쳐 **저장**할 수 있다. 고친 결과로 다음 단계를 다시 돌려 본다.
-4. 아직 만들지 않은 단계는 **예시로 채우기**로 가짜 결과를 넣고 다음 단계를 시험한다.
+**편지 쓰기**: 가족과 자녀 나이를 고르고 편지를 써서 **답장 받기**를 누르면, 엔진을 끝까지 돌려 답장을 편지 모양으로 보여 주고 점검과 기록을 붙인다. **단계 보기에서 열기**로 같은 실행을 단계마다 본다.
 
-시험용 편지: `samples/letter_sample.jpg`
+**단계 보기**: 실행 하나를 단계마다 돌리고 결과 파일을 고친다.
 
-### 1단계 시험: 직접 넣은 편지로 답장 받기
+1. 왼쪽 **새 실행**에서 편지를 고른다: **시험 편지**, **직접 쓰기**, **사진 올리기**. 자녀 나이를 바꾸면 몇 년도, 몇 살의 부모가 답할지 바로 보인다. 지시서, 생각 깊이, 가짜 모드는 **설정**에서 고른다.
+2. **새 실행 만들기**를 누르면 실행 폴더가 생긴다.
+3. **이어서 끝까지 실행**은 결과가 없는 단계부터 차례로 돌리고, 완료가 아닌 단계에서 멈춘다. 단계마다 **이 단계 실행**도 있다. 대역이 채운 단계는 **대역**으로 보인다.
+4. 결과 파일은 화면에서 고쳐 **저장**할 수 있다. 모양이 틀리면 어느 칸이 왜 틀렸는지 알려 준다. 결과를 지우고 **예시로 채우기**를 하면 정해 둔 예시가 들어간다.
+5. 맨 아래 **주문서와 가족 사본 고치기**에서 이 실행만의 말투, 기억을 바꿔 볼 수 있다 (`families/` 원본은 그대로).
 
-1. `samples/letter_sample.jpg`로 새 실행을 만든다.
-2. **1. 자녀 편지 읽기**: **예시로 채우기**를 누르고, `text`를 시험할 편지로 고쳐 저장한다.
-3. **2. Persona 판정**: **이 단계 실행**
-4. **3. 기억 검색**: **예시로 채우기** (개발 2단계에서 진짜 검색으로 바뀐다)
-5. **4. Prompt 조립**: **이 단계 실행**을 누르면 `prompt.txt`가 생긴다. 화면에서 고쳐 저장해도 된다.
-6. **5. 답장 생성**: **이 단계 실행**을 누르면 `draft.json`에 답장이 생긴다. 20초 안팎 걸린다.
+### 3. 테스트로: pytest
 
-답장을 바꾸는 곳 (코드보다 이쪽을 먼저 고친다)
+```powershell
+..\.venv\Scripts\python.exe -m pytest tests -q
+```
+
+진짜 API는 부르지 않는다 (가짜 Claude와 가짜 모드를 쓰고, 테스트 동안 `.env`의 키도 뺀다). 커밋하기 전에 돌린다.
+
+| 파일 | 지키는 것 |
+|---|---|
+| `test_contract.py` | 단계, 실행 폴더 파일, 재료가 약속을 지키는가. 시험 편지마다 가짜 모드로 끝까지 가는가 |
+| `test_runs.py` | 실행 폴더 만들기, 모양 검사, `run.json` 기록, 대역 |
+| `test_materials.py` | 가족 폴더와 시험 편지 읽기, 틀린 곳 알려 주기 |
+| `test_step1_read_letter.py` ~ `test_step7_render.py` | 단계별 결정 (같은 나이 규칙, 그 시절에서 쓰기, 그 나이 뒤의 카드 빼기, 서명 등) |
+| `test_pipeline.py` | 끝까지 가기, 멈추기, 이어서 돌리기, 다시 만들기, 명령줄 |
+| `test_checks.py` | 자동 점검 |
+| `test_sim.py` | sim 명령 (가짜 모드, 지시서까지만, 직접 쓴 편지, 돈이 드는 실수 막기) |
+| `test_studio.py` | studio 두 탭의 클릭 흐름 |
+
+### 서버와 이어 돌리기: pipeline
+
+```powershell
+..\.venv\Scripts\python.exe pipeline.py out\runs\<실행 이름>           # 이어서 돌린다 (결과가 있는 단계는 그대로)
+..\.venv\Scripts\python.exe pipeline.py out\runs\<실행 이름> --redo 5  # 5단계부터는 다시 만든다
+```
+
+새 편지로 시험할 때는 sim이나 studio를 쓴다. `pipeline.py`는 이미 있는 실행 폴더만 받는다.
+
+## 재료 쓰는 법
+
+### 가족: `families/<id>_<이름>/`
+
+폴더 이름의 `_` 앞이 가족 id다 (`p01_박선영` → `p01`). 세 파일로 나눈다.
+
+| 파일 | 칸 |
+|---|---|
+| `profile.json` | `parent_name`, `relation`(자녀가 부르는 말), `parent_birth_date`, `death_age`(살아 계시면 `null`), `child_name`, `child_birth_date`, `life`(나이별 `age_from`, `age_to`, `place`, `doing`) |
+| `voice.json` | `address`(호칭), `endings`(어미), `habit`(말버릇), `notes`(특징), `samples`(예시 문장) |
+| `memories.json` | 기억 카드 목록: `id`, `age`, `event`, `feeling` (서버에서 오는 카드는 `source_date`, `source_text`도) |
+
+칸 이름은 서버(`services/api`)의 family, memory 표와 같다. 모르는 칸이 있으면 오타로 보고 어디가 틀렸는지 알려 준다.
+
+### 시험 편지: `letters/<id>_<제목>.txt`
+
+```
+# 설명은 #으로 시작하는 줄에 쓴다
+family: p01
+age: 25
+avoid: 휴대폰, 스마트폰
+---
+엄마, 나 요즘 취업 때문에 잠이 안 와.
+```
+
+- `family`는 가족 id, `age`는 자녀 나이, `avoid`는 답장에 나오면 안 되는 말이다 (주문서에 옮겨 자동 점검이 쓴다).
+- 같은 이름의 사진(`s05_사진.jpg`)을 두면 사진 편지가 되고, 본문은 사진 속 글의 정답이 된다.
+
+| 편지 | 시험하는 것 |
+|---|---|
+| `s01_취업` | 기본: 기억 카드가 많은 나이(25살, 1990년)의 고민 |
+| `s02_이별` | 편지에 나온 그 시절에 없던 말("카톡")을 따라 쓰지 않는가 |
+| `s03_결혼` | 삶과 카드가 없는 나이(30살)에 사실을 지어내지 않는가 |
+| `s04_가정모드` | 엄마가 떠난 나이(58살)를 넘긴 자녀(60살): 살아 있었다면, "(해석)" 표시 |
+| `s05_사진` | 사진 편지 (사진 읽기는 개발 4단계) |
+
+## 답장을 바꾸는 곳 (코드보다 이쪽을 먼저)
 
 | 바꿀 것 | 위치 |
 |---|---|
-| 지시문 | `prompts/reply_v1.txt`. 새 버전은 `reply_v2.txt`로 만들고 `.env`에 `INKBACK_PROMPT=reply_v2.txt` |
-| 부모 정보, 말투 예시 | `data/parent.json`의 `voice`(호칭, 어미, 말버릇, 예시 문장), `life`(나이별 사는 곳, 하던 일) |
-| 생각 깊이 | `.env`의 `INKBACK_GENERATE_EFFORT` (low ~ max, 기본 high). 지금 모델은 temperature를 받지 않는다 |
+| 지시문 | `prompts/reply_v1.txt`. 새 버전은 `reply_v2.txt`로 만들고 `sim.py --prompt v2`나 studio **설정**에서 고른다 |
+| 부모 정보, 나이별 삶 | `families/<가족>/profile.json` |
+| 말투 | `families/<가족>/voice.json` |
+| 기억 | `families/<가족>/memories.json` |
+| 생각 깊이 | studio **설정** (low ~ max). 지금 모델은 temperature를 받지 않는다 |
+| 이번 실행만 | studio 맨 아래 **주문서와 가족 사본 고치기** |
+| 새 실행의 기본값 | `.env`의 `INKBACK_PROMPT`, `INKBACK_GENERATE_EFFORT` |
 
-## 단계 규칙
+## 약속
 
-모든 단계 파일(`steps/*.py`)은 같은 모양이다.
+### 실행 폴더
 
-- `INPUT`, `OUTPUT`: 실행 폴더 안에서 읽을 파일과 만들 파일 이름. 앞 단계의 `OUTPUT`이 다음 단계의 `INPUT`이다.
-- `run(run_dir)`: `INPUT`을 읽어 `OUTPUT`을 만들고 그 경로를 돌려준다.
-- `EXAMPLE`: 화면의 **예시로 채우기**에 쓰는 결과 예시.
+- 부르는 쪽(sim, studio, 서버)이 `request.json`, `family.json`, `letter_in.txt` 또는 `fax_in.*`을 넣는다. 가짜 모드인지도 `request.json`에 적는다.
+- 엔진은 그 폴더만 보고 단계를 채우며, `run.json`에 단계마다 결과, 걸린 시간, 토큰, 대역 여부를 남긴다.
+- 파일 모양은 `schemas.py` 한곳에 있고, 읽고 쓸 때마다 검사한다.
+- 서버는 같은 이름, 같은 모양으로 파일을 넣은 뒤 `python pipeline.py <실행 폴더>`를 명령으로 부른다. 종료 코드가 0이면 완료, 1이면 멈춘 단계와 까닭이 `run.json`에 있다.
+
+### 단계
+
+모든 단계 파일(`steps/*.py`)은 같은 이름을 갖는다: `STEP`, `NAME`, `DOES`, `TOOL`, `INPUTS`, `OUTPUT`, `PHASE`, `EXAMPLE`, `run(run_dir)`.
+
+- `INPUTS`의 파일은 부르는 쪽이 넣은 파일이거나 앞 단계의 `OUTPUT`이다 (`test_contract.py`가 확인).
+- `run`은 실행 폴더를 `runs.read`, `runs.write`로만 읽고 쓰고, Claude는 `claude.parse`로만 부른다.
+- 아직 못 만든 단계는 `run`에서 `NotImplementedError`를 던진다. 같은 파일에 `stand_in(run_dir)`(대역)이 있으면 대역이 대신 돌고, 없으면 거기서 멈춘다.
+- `EXAMPLE`은 studio의 **예시로 채우기**와 가짜 모드의 Claude 답으로 쓴다.
+
+### 새 단계를 만드는 순서
+
+1. 만드는 파일의 모양을 `schemas.py`에 먼저 쓴다.
+2. `steps/<단계>.py`의 `run`을 채우고, 대역(`stand_in`)을 지운다.
+3. 결정은 `tests/test_step<N>_<이름>.py`에 테스트로 남기고, `test_contract.py`의 미구현, 대역 목록에서 뺀다.
+4. `pytest`를 돌리고, `sim.py all`과 studio에서 시험 편지로 확인한다.
 
 ## 개발 순서
+
+지금: 1단계까지 만들고, 뼈대(재료 폴더, 실행 폴더 약속, 모양 사전, 테스트)와 시뮬레이션(sim, 가짜 모드, 대역, 점검, studio 편지 쓰기)을 갖췄다. 다음은 2 기억 검색.
 
 | 단계 | 만드는 것 | 완료 기준 |
 |---|---|---|
@@ -90,7 +236,7 @@ uv pip install --python .venv\Scripts\python.exe -r inkback\requirements.txt
 | 1 프롬프트만으로 답장 | steps 2, 4, 5 | 직접 입력한 편지에 부모 말투 답장이 나온다 |
 | 2 기억 검색 | step 3 | 편지 주제가 바뀌면 뽑히는 카드도 바뀐다 |
 | 3 근거 검증 | step 6 | 일부러 넣은 지어낸 문장이 걸러진다 |
-| 4 편지 읽기 | step 1 | 손편지 사진이 텍스트로 바뀐다 |
+| 4 편지 읽기 | step 1의 사진 편지 | 손편지 사진이 텍스트로 바뀐다 |
 | 5 손글씨 렌더 | step 7 | `letter.png`, `fax_out.tiff`가 생긴다 |
-| 6 서버, 팩스 연결 | `services/api`의 `letter.py`와 연결 | 팩스를 넣으면 답장 팩스가 나온다 |
+| 6 서버, 팩스 연결 | 서버(`services/api`)가 실행 폴더를 만들고 `pipeline.py`를 부른다 | 팩스를 넣으면 답장 팩스가 나온다 |
 | 7 평가와 다듬기 | 평가셋 편지 20통 | 팀원 블라인드 평가에서 말투가 자연스럽다 |

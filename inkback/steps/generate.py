@@ -1,81 +1,56 @@
-# (2026-11-29) @Jaehyun-Byun 5단계 답장 생성: 지시문대로 부모의 말투로 답장을 쓴다. 개발 1단계에서 구현합니다.
+# (2026-11-29) @Jaehyun-Byun 5단계 답장 생성: 지시문대로 부모의 말투로 답장을 쓴다. 개발 1단계에서 구현했고, Claude 부르기는 claude.py에 맡깁니다.
 
 """
 5. 답장 생성
 
 하는 일: 지시문대로 부모의 말투로 답장을 쓴다
-도구:    Claude API (구조화 출력으로 body, ps, cited JSON을 보장)
-받는 것: 실행 폴더의 prompt.txt
+도구:    Claude API (구조화 출력으로 body, ps, cited 모양을 보장)
+받는 것: 실행 폴더의 request.json (생각 깊이), prompt.txt
 만드는 것: 실행 폴더의 draft.json
 """
 
-import json
 from pathlib import Path
 
-import anthropic
-from pydantic import BaseModel, Field
-
+import claude
 import config
+import runs
+import schemas
 
 STEP = 5
 NAME = "답장 생성"
 DOES = "지시문대로 부모의 말투로 답장을 쓴다"
 TOOL = "Claude API"
-INPUT = "prompt.txt"
+INPUTS = ("request.json", "prompt.txt")
 OUTPUT = "draft.json"
 PHASE = 1  # 개발 몇 단계에서 만드는지
 
-# 앞 단계가 아직 없을 때 화면에서 "예시로 채우기"에 쓰는 결과 예시
-EXAMPLE = '''{
-  "body": "민지야, 나도 그해 원서를 여섯 번 떨어졌어. 은행 앞 분식집에서 혼자 울었던 것 같아...",
-  "ps": "너는 요즘 밥은 잘 챙겨 먹고 다니니?",
-  "cited": [
-    "m_017"
-  ]
-}'''
+# 지시문(prompt.txt)은 system으로 보내고, user 메시지는 이 한 줄만 보낸다
+ASK = "[자녀 편지]에 답장을 써 줘."
 
-
-class Draft(BaseModel):
-    """Claude가 돌려줄 답장 초안의 모양. 이 모양을 벗어난 답은 API가 막는다."""
-
-    body: str = Field(description="편지 본문. 머리말, 서명, P.S. 제외")
-    ps: str = Field(description="P.S. 질문 한 문장")
-    cited: list[str] = Field(description="본문에서 꺼낸 기억 카드 id 목록")
+# 결과 예시: studio의 "예시로 채우기"와 가짜 모드의 답으로 쓴다.
+# families/p01_박선영과 s01 편지로 실제로 받은 답장이다 (2026-12-03)
+EXAMPLE = {
+    "body": (
+        "민지야, 잠이 안 온다니 엄마 마음이 다 짠허다. 원서를 몇 번이나 떨어졌는지 모르겠다고 했지. 괜찮아, 천천히 해. 늦는다고 지는 거 아니거든.\n\n"
+        "엄마도 그래. 지금 은행 원서만 여섯 번째 떨어졌어. 신림동 자취방에 혼자 누워서 천장만 보다가 날 새는 밤도 많아. 그러니께 너 잠 못 자는 거, 엄마는 알 것 같아.\n\n"
+        "얼마 전 면접 날엔 비가 왔어. 구두가 다 젖어서 발이 시린디, 그래도 들어가서 웃고 나왔지. 나오면서 생각했어. 젖은 구두로도 걸어지긴 하는구나 하고.\n\n"
+        "엄마가 버티는 건 은정이 덕이 커. 매일 전화해서 별것 아닌 얘기로 웃다 보면 그날 떨어진 것도 좀 가벼워지거든. 민지야, 너도 혼자 끙끙 앓지 말고 누구한테든 말 좀 혀.\n\n"
+        "밥은 꼭 챙겨 먹어. 잠 안 오면 그냥 누워만 있어도 돼. 몸이 쉬면 마음도 따라 쉬는 것 같아. 엄마는 그해를 버티기만 해도 잘한 거라고 생각혀. 너도 그래."
+    ),
+    "ps": "민지야, 너는 엄마 닮아서 걱정 많은 애로 컸니?",
+    "cited": ["m_017", "m_021", "m_009"],
+}
 
 
 def run(run_dir: Path) -> Path:
-    """run_dir 안의 INPUT 파일을 읽어 OUTPUT 파일을 만들고, 그 경로를 돌려준다."""
-    if not config.has_api_key():
-        raise RuntimeError("API 키가 없다. inkback\\.env의 ANTHROPIC_API_KEY에 키를 넣는다")
-
-    prompt = (run_dir / INPUT).read_text(encoding="utf-8")
-    draft = write_reply(prompt)
-
-    out = run_dir / OUTPUT
-    out.write_text(json.dumps(draft.model_dump(), ensure_ascii=False, indent=2), encoding="utf-8")
-    return out
-
-
-def write_reply(prompt: str) -> Draft:
-    """조립된 지시문을 system으로 보내고, 답장 초안을 Draft 모양으로 받는다."""
-    client = anthropic.Anthropic()
-    response = client.beta.messages.parse(
+    """INPUTS를 읽어 OUTPUT을 만들고 그 경로를 돌려준다."""
+    request = runs.read(run_dir, "request.json")
+    draft = claude.parse(
         model=config.GENERATE_MODEL,
-        max_tokens=16000,
-        system=prompt,
-        messages=[{"role": "user", "content": "[자녀 편지]에 답장을 써 줘."}],
-        output_format=Draft,
-        output_config={"effort": config.GENERATE_EFFORT},
-        # 안전 분류기가 드물게 거절하면, 서버가 같은 요청을 대체 모델로 다시 돌린다
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
+        system=runs.read(run_dir, "prompt.txt"),
+        user=ASK,
+        output_format=schemas.Draft,
+        example=EXAMPLE,
+        effort=request.settings.effort,
     )
-
-    if response.stop_reason == "refusal":
-        category = response.stop_details.category if response.stop_details else None
-        raise RuntimeError(f"Claude가 답장 쓰기를 거절했다 (분류: {category}). 편지나 지시문을 확인한다")
-    if response.stop_reason == "max_tokens":
-        raise RuntimeError("답장이 길이 제한(max_tokens)에서 잘렸다")
-    if response.parsed_output is None:
-        raise RuntimeError("답장을 JSON으로 읽지 못했다")
-    return response.parsed_output
+    return runs.write(run_dir, OUTPUT, draft)

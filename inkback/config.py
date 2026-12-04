@@ -12,21 +12,24 @@ ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env", override=True)
 
 # 폴더 위치
-PROMPTS_DIR = ROOT / "prompts"
-DATA_DIR = ROOT / "data"
-SAMPLES_DIR = ROOT / "samples"
-OUT_DIR = ROOT / "out"
+PROMPTS_DIR = ROOT / "prompts"  # 답장 지시서 (reply_v1.txt 등)
+FAMILIES_DIR = ROOT / "families"  # 시험용 가족 (Git에 올라간다)
+PRIVATE_DIR = ROOT / "private"  # 진짜 가족. 모양은 families/와 같고 Git에 올라가지 않는다
+LETTERS_DIR = ROOT / "letters"  # 시험 편지
+OUT_DIR = ROOT / "out"  # 실행 결과 (Git에 올라가지 않는다)
 
 # 사용할 Claude 모델. .env에서 바꿀 수 있다.
 # GENERATE: 편지 읽기, 답장 쓰기 / VERIFY: 근거 검증 (가볍고 싼 모델)
 GENERATE_MODEL = os.getenv("INKBACK_GENERATE_MODEL", "claude-opus-5-5")
 VERIFY_MODEL = os.getenv("INKBACK_VERIFY_MODEL", "claude-haiku-5-5")
 
+# 아래 두 값은 새 실행의 기본값이다. 실행마다 request.json의 settings에 그대로 남고, studio에서 실행마다 바꿀 수 있다.
+
 # 답장을 쓸 때 생각하는 깊이: low, medium, high, xhigh, max (높을수록 느리고 비싸다).
 # 지금 모델은 temperature를 받지 않아서, 답장 품질은 이 값과 지시문으로 조절한다.
 GENERATE_EFFORT = os.getenv("INKBACK_GENERATE_EFFORT", "high")
 
-# 답장 지시문 템플릿 (prompts/ 안의 파일 이름). 새 버전과 비교할 때 .env에서 바꾼다.
+# 답장 지시문 템플릿 (prompts/ 안의 파일 이름). 새 버전과 비교할 때 바꾼다.
 PROMPT_TEMPLATE = os.getenv("INKBACK_PROMPT", "reply_v1.txt")
 
 

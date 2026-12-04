@@ -1,0 +1,11 @@
+{
+  "parent_name": "박선영",
+  "relation": "엄마",
+  "parent_birth_date": "1965-04-12",
+  "death_age": 58,
+  "child_name": "민지",
+  "child_birth_date": "2001-03-08",
+  "life": [
+    {"age_from": 23, "age_to": 27, "place": "신림동 자취방", "doing": "은행 취업 준비"}
+  ]
+}

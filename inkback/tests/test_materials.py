@@ -1,0 +1,141 @@
+# (2026-12-04) @Jaehyun-Byun 사람이 쓰는 재료(가족 폴더, 시험 편지 파일)를 바르게 읽고, 틀리면 고칠 곳을 알려 주는지 확인하는 테스트입니다.
+
+import json
+from datetime import date
+
+import pytest
+
+import config
+import materials
+import runs
+from conftest import SETTINGS, make_family
+
+
+def write_family(base, folder="t01_김영희", **profile_changes):
+    """가족 폴더 하나를 세 파일(profile, voice, memories)로 만든다."""
+    path = base / folder
+    path.mkdir(parents=True)
+    profile = {
+        "parent_name": "김영희",
+        "relation": "엄마",
+        "parent_birth_date": "1970-05-01",
+        "child_name": "민지",
+        **profile_changes,
+    }
+    files = {
+        "profile.json": profile,
+        "voice.json": {"address": "민지야"},
+        "memories.json": [{"id": "m_001", "age": 25, "event": "첫 출근"}],
+    }
+    for name, data in files.items():
+        (path / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def write_letter(base, name="s01_취업.txt", header="family: t01\nage: 25", body="엄마, 나 요즘 잠이 안 와."):
+    base.mkdir(parents=True, exist_ok=True)
+    path = base / name
+    path.write_text(f"# 설명 줄\n{header}\n---\n{body}\n", encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def folders(tmp_path, monkeypatch):
+    """재료를 families/, letters/ 대신 임시 폴더에서 읽게 한다."""
+    families, letters = tmp_path / "families", tmp_path / "letters"
+    families.mkdir()
+    monkeypatch.setattr(materials, "FAMILY_DIRS", (families,))
+    monkeypatch.setattr(config, "LETTERS_DIR", letters)
+    return families, letters
+
+
+def test_family_folder_becomes_one_family(folders):
+    families, _ = folders
+    write_family(families)
+    assert materials.list_families() == ["t01"]
+    family = materials.load_family("t01")
+    assert family.family_id == "t01"  # 폴더 이름 "t01_김영희"에서 "_" 앞
+    assert family.parent_birth_date == date(1970, 5, 1)
+    assert family.voice.address == "민지야"
+    assert family.memories[0].event == "첫 출근"
+
+
+def test_family_typo_is_explained(folders):
+    families, _ = folders
+    write_family(families, parent_nmae="오타")
+    with pytest.raises(ValueError, match="parent_nmae: 모르는 칸"):
+        materials.load_family("t01")
+
+
+def test_same_family_id_twice_is_an_error(folders):
+    families, _ = folders
+    write_family(families, "t01_김영희")
+    write_family(families, "t01_박영희")
+    with pytest.raises(ValueError, match="두 폴더"):
+        materials.list_families()
+
+
+def test_child_age_on_a_day():
+    family = make_family(child_birth_date="2001-03-08")
+    assert family.child_age_on(date(2026, 3, 7)) == 24
+    assert family.child_age_on(date(2026, 3, 8)) == 25
+
+
+def test_letter_header_and_body(folders):
+    _, letters = folders
+    letter = materials.load_letter(write_letter(letters, header="family: t01\nage: 25\navoid: 휴대폰, 카톡"))
+    assert (letter.letter_id, letter.title, letter.family_id, letter.child_age) == ("s01", "취업", "t01", 25)
+    assert letter.avoid == ["휴대폰", "카톡"]
+    assert letter.text == "엄마, 나 요즘 잠이 안 와."
+    assert letter.photo is None
+
+
+def test_letter_header_typo_is_explained(folders):
+    _, letters = folders
+    with pytest.raises(ValueError, match="머리말 줄"):
+        materials.load_letter(write_letter(letters, header="family: t01\nag: 25"))
+
+
+def test_letter_needs_separator(folders):
+    _, letters = folders
+    letters.mkdir()
+    path = letters / "s09_줄없음.txt"
+    path.write_text("family: t01\nage: 25\n엄마, 안녕.\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="---"):
+        materials.load_letter(path)
+
+
+def test_letter_with_photo(folders):
+    _, letters = folders
+    path = write_letter(letters, "s05_사진.txt")
+    (letters / "s05_사진.jpg").write_bytes(b"fake")
+    assert materials.load_letter(path).photo == letters / "s05_사진.jpg"
+
+
+def test_find_letter_by_id(folders):
+    _, letters = folders
+    path = write_letter(letters)
+    assert materials.find_letter("s01") == path
+    with pytest.raises(FileNotFoundError, match="있는 편지: s01_취업"):
+        materials.find_letter("s99")
+
+
+def test_start_run_from_letter(folders, runs_dir):
+    families, letters = folders
+    write_family(families)
+    letter = materials.load_letter(write_letter(letters))
+    run_dir = materials.start_run(letter, child_age=30, settings=SETTINGS)
+    request = runs.read(run_dir, "request.json")
+    assert (request.family_id, request.child_age, request.letter_id, request.source) == ("t01", 30, "s01", "sim")
+    assert runs.read(run_dir, "letter_in.txt").strip() == "엄마, 나 요즘 잠이 안 와."
+    assert runs.read(run_dir, "family.json").parent_name == "김영희"
+
+
+def test_start_run_with_photo(folders, runs_dir):
+    families, letters = folders
+    write_family(families)
+    path = write_letter(letters, "s05_사진.txt")
+    (letters / "s05_사진.jpg").write_bytes(b"fake")
+    run_dir = materials.start_run(materials.load_letter(path), photo=True, settings=SETTINGS)
+    assert runs.find(run_dir, "fax_in.*").name == "fax_in.jpg"
+    assert not (run_dir / "letter_in.txt").exists()

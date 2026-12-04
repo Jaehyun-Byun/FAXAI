@@ -1,0 +1,91 @@
+# (2026-12-04) @Jaehyun-Byun studio의 편지 쓰기 탭: 가족을 고르고 편지를 쓰면 엔진을 끝까지 돌려, 답장을 편지 모양과 자동 점검으로 보여 줍니다.
+
+"""
+편지 쓰기 탭
+
+왼쪽    가족, 자녀 나이, 편지, 가짜 모드를 고르고 '답장 받기'
+오른쪽  방금 받은 답장 (편지 모양), 자동 점검, 기록. 단계마다 보려면 '단계 보기에서 열기'
+"""
+
+import re
+from datetime import date
+
+import streamlit as st
+
+import checks
+import config
+import materials
+import pipeline
+import runs
+import schemas
+from steps import ALL_STEPS, render
+from steps import persona as persona_step
+
+
+def as_markdown(text: str) -> str:
+    """편지 글을 그대로 보이게: 마크다운 기호를 풀고, 줄바꿈을 지킨다."""
+    return re.sub(r"([\\`*_~\[\]#>|$])", r"\\\1", text).replace("\n", "  \n")
+
+
+def show_reply(run_dir) -> None:
+    """답장을 편지 모양으로, 그 아래 자동 점검과 기록. 중간에 멈췄으면 멈춘 곳과 까닭."""
+    log = runs.read(run_dir, "run.json")
+    for step in ALL_STEPS:
+        entry = log.steps.get(str(step.STEP))
+        if entry is None or entry.status != "done":
+            why = entry.message if entry else "아직 돌지 않았다"
+            st.error(f"{step.STEP}. {step.NAME}에서 멈췄다: {why}")
+            break
+    else:
+        with st.container(border=True):
+            st.markdown(as_markdown(render.compose(run_dir)))
+        marks = [
+            f":{'green' if result.ok else 'red'}-background[{'○' if result.ok else '×'} {as_markdown(result.label)}]"
+            for result in checks.check(run_dir)
+        ]
+        st.markdown("점검  " + "  ".join(marks))
+    st.caption(f"기록: {runs.summary(run_dir)}  |  {run_dir.name}")
+    if st.button("단계 보기에서 열기", help="이 실행을 단계마다 보고, 결과 파일을 고친다"):
+        st.session_state["run"] = run_dir.name
+        st.switch_page("studio/step_view.py")
+
+
+st.title("편지 쓰기")
+family_ids = materials.list_families()
+if not family_ids:
+    st.info("families/에 가족이 없다")
+    st.stop()
+
+left, right = st.columns([2, 3], gap="large")
+with left:
+    try:
+        family = materials.load_family(st.selectbox("가족", family_ids, format_func=materials.family_label))
+    except (OSError, ValueError) as error:
+        st.error(str(error))
+        st.stop()
+    age = int(st.number_input("자녀 나이", min_value=1, max_value=130, value=family.child_age_on(date.today()) or 25))
+    persona = persona_step.decide(family, age)
+    st.caption(f"→ {persona.year}년, {persona.parent_age}살의 {family.parent_name} ({persona.mode} 모드)")
+    text = st.text_area(f"{family.child_name}의 편지", height=220, placeholder=f"{family.relation}, ...")
+    fake = st.toggle("가짜 모드 (Claude 대신 예시 답, 무료)", value=not config.has_api_key())
+    if not fake and not config.has_api_key():
+        st.warning("API 키가 없다. inkback\\.env에 넣거나 가짜 모드를 켠다.")
+
+    if st.button("답장 받기", type="primary", width="stretch"):
+        settings = schemas.Settings(fake=fake)
+        request = schemas.Request(family_id=family.family_id, child_age=age, source="studio", settings=settings)
+        try:
+            run_dir = runs.create(request, family, letter_text=text)
+        except (OSError, ValueError) as error:
+            st.error(str(error))
+        else:
+            with st.spinner("답장을 쓰는 중..."):
+                pipeline.run(run_dir)
+            st.session_state["letter_run"] = run_dir.name
+
+with right:
+    name = st.session_state.get("letter_run")
+    if name and (runs.RUNS_DIR / name).is_dir():
+        show_reply(runs.RUNS_DIR / name)
+    else:
+        st.info("편지를 쓰고 '답장 받기'를 누르면 답장이 여기 나온다.")

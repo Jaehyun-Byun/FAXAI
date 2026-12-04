@@ -1,0 +1,82 @@
+# (2026-12-03) @Jaehyun-Byun 5단계 답장 생성이 지시문과 설정대로 Claude를 부르고, 거절이나 잘림을 알리며, 쓴 토큰을 남기는지 API 없이 확인하는 테스트입니다.
+
+import pytest
+
+import claude
+import runs
+import schemas
+from conftest import FAKE
+from steps import generate
+
+DRAFT = schemas.Draft(body="민지야, 나도 요즘 원서를 여섯 번이나 떨어졌어.", ps="너는 요즘 밥은 잘 챙겨 먹고 다니니?", cited=["m_017"])
+
+
+def ready_run(new_run, **changes):
+    """4단계까지 끝난 실행 폴더 (지시문은 짧은 가짜)."""
+    run_dir = new_run(**changes)
+    runs.write(run_dir, "prompt.txt", "[페르소나]\n...")
+    return run_dir
+
+
+def test_generate_writes_draft(new_run, fake_claude):
+    run_dir = ready_run(new_run)
+    fake_claude.answer(DRAFT)
+
+    generate.run(run_dir)
+
+    assert runs.read(run_dir, "draft.json") == DRAFT
+    request = fake_claude.requests[0]
+    assert request["system"] == "[페르소나]\n..."
+    assert request["messages"] == [{"role": "user", "content": generate.ASK}]
+    assert request["output_format"] is schemas.Draft
+    assert "temperature" not in request  # 지금 모델은 temperature를 받지 않는다
+
+
+def test_effort_comes_from_request(new_run, fake_claude):
+    run_dir = ready_run(new_run, settings=schemas.Settings(reply_prompt="reply_v1.txt", effort="low"))
+    fake_claude.answer(DRAFT)
+    generate.run(run_dir)
+    assert fake_claude.requests[0]["output_config"] == {"effort": "low"}
+
+
+def test_refusal_is_reported(new_run, fake_claude):
+    run_dir = ready_run(new_run)
+    fake_claude.answer(stop_reason="refusal")
+    with pytest.raises(RuntimeError, match="거절"):
+        generate.run(run_dir)
+    assert not (run_dir / "draft.json").exists()
+
+
+def test_cut_off_answer_is_reported(new_run, fake_claude):
+    run_dir = ready_run(new_run)
+    fake_claude.answer(stop_reason="max_tokens")
+    with pytest.raises(RuntimeError, match="잘렸다"):
+        generate.run(run_dir)
+
+
+def test_needs_api_key(new_run, monkeypatch):
+    run_dir = ready_run(new_run)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="API 키"):
+        generate.run(run_dir)
+
+
+def test_fake_mode_needs_no_key(new_run):
+    """가짜 모드면 API 키 없이 단계의 예시 답을 쓰고, run.json에 가짜로 남긴다."""
+    run_dir = ready_run(new_run, settings=FAKE)
+    assert runs.run_step(generate, run_dir).status == "done"
+    assert runs.read(run_dir, "draft.json") == schemas.Draft(**generate.EXAMPLE)
+    assert runs.read(run_dir, "run.json").steps["5"].calls[0].model == claude.FAKE_MODEL
+
+
+def test_tokens_go_to_run_json(new_run, fake_claude):
+    """답한 모델과 토큰 수가 run.json에 남는다. 거절돼도 쓴 토큰은 남는다."""
+    run_dir = ready_run(new_run)
+    fake_claude.answer(DRAFT, tokens=(1200, 340))
+    assert runs.run_step(generate, run_dir).status == "done"
+    call = runs.read(run_dir, "run.json").steps["5"].calls[0]
+    assert (call.model, call.input_tokens, call.output_tokens) == ("claude-opus-5-5", 1200, 340)
+
+    fake_claude.answer(stop_reason="refusal", tokens=(1200, 5))
+    assert runs.run_step(generate, run_dir).status == "error"
+    assert runs.read(run_dir, "run.json").steps["5"].calls[0].output_tokens == 5

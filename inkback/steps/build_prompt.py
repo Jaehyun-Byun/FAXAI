@@ -4,53 +4,85 @@
 4. Prompt 조립
 
 하는 일: 페르소나, 말투, 기억, 편지를 한 장의 지시문으로 묶는다
-도구:    Jinja2 템플릿 (prompts/reply_v1.txt)
-받는 것: 실행 폴더의 memories.json (함께 읽는 것: letter.json, persona.json, data/parent.json)
+도구:    Jinja2 템플릿 (prompts/ 안의 지시서. 실행마다 request.json의 settings.reply_prompt로 고른다)
+받는 것: 실행 폴더의 request.json, family.json, letter.json, persona.json, memories.json
 만드는 것: 실행 폴더의 prompt.txt
 """
 
-import json
-from datetime import date
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 import config
-from steps import persona as persona_step
+import runs
+import schemas
 
 STEP = 4
 NAME = "Prompt 조립"
 DOES = "페르소나, 말투, 기억, 편지를 한 장의 지시문으로 묶는다"
 TOOL = "Jinja2 템플릿"
-INPUT = "memories.json"
+INPUTS = ("request.json", "family.json", "letter.json", "persona.json", "memories.json")
 OUTPUT = "prompt.txt"
 PHASE = 1  # 개발 몇 단계에서 만드는지
 
-# 앞 단계가 아직 없을 때 화면에서 "예시로 채우기"에 쓰는 결과 예시
-EXAMPLE = '''[페르소나]
-너는 1995년, 25살의 박선영이다.
-편지 상대: 25살이 된 딸 민지
+# 아직 없는 단계를 대신할 결과 예시 (studio의 "예시로 채우기"). 진짜 지시문의 앞부분만 줄였다
+EXAMPLE = """[페르소나]
+너는 1990년, 25살의 박선영이다.
+신림동 자취방, 은행 취업 준비 중.
+편지 상대: 2026년의 너의 아이 민지 (25살, 지금의 너와 같은 나이). 너를 "엄마"라고 부른다.
 
 [말투]
-호칭 "민지야", 어미 ~했지, ~거든
+호칭 "민지야"
+어미 ~했지, ~거든, ~그래
 
 [기억 카드]
-[m_017] 25세, 은행 원서 6번 탈락
+[m_017] 25세, 은행 원서 6번 탈락, 막막함
 
 [자녀 편지]
 엄마, 나 요즘 취업 때문에 잠이 안 와.
-'''
+"""
 
 
 def run(run_dir: Path) -> Path:
-    """run_dir 안의 INPUT 파일을 읽어 OUTPUT 파일을 만들고, 그 경로를 돌려준다."""
-    letter = _load(run_dir / "letter.json")
-    persona = _load(run_dir / "persona.json")
-    memories = _load(run_dir / INPUT)
-    parent = _load(persona_step.PARENT_FILE)
-    voice = parent.get("voice", {})
+    """INPUTS를 읽어 OUTPUT을 만들고 그 경로를 돌려준다."""
+    request = runs.read(run_dir, "request.json")
+    family = runs.read(run_dir, "family.json")
+    letter = runs.read(run_dir, "letter.json")
+    persona = runs.read(run_dir, "persona.json")
+    memories = runs.read(run_dir, "memories.json")
+    voice = family.voice
 
-    # StrictUndefined: 템플릿에 없는 이름을 쓰면 빈칸으로 넘어가지 않고 바로 오류를 낸다
+    text = _template(request.settings.reply_prompt).render(
+        # 1 페르소나
+        name=family.parent_name,
+        relation=family.relation,
+        year=persona.year,
+        parent_age=persona.parent_age,
+        mode=persona.mode,
+        death_age=family.death_age,
+        life=_life_at(family.life, persona.parent_age),
+        child=persona.child_name,
+        child_age=persona.child_age,
+        now_year=request.sent_on.year,
+        # 2 말투
+        address=voice.address,
+        endings=voice.endings,
+        habit=voice.habit,
+        notes=voice.notes,
+        samples=voice.samples,
+        # 3 기억 카드
+        cards=[_card_line(card) for card in memories.top_k],
+        # 4 자녀 편지 (읽은 글자 그대로)
+        letter=letter.text.strip(),
+    )
+    return runs.write(run_dir, OUTPUT, text)
+
+
+def _template(name: str):
+    """prompts/ 안의 지시서를 연다. StrictUndefined: 템플릿에 없는 이름을 쓰면 빈칸으로 넘어가지 않고 바로 오류를 낸다."""
+    if not (config.PROMPTS_DIR / name).is_file():
+        have = ", ".join(sorted(path.name for path in config.PROMPTS_DIR.glob("reply_*.txt"))) or "없음"
+        raise FileNotFoundError(f"지시서 prompts/{name}이(가) 없다 (있는 지시서: {have})")
     env = Environment(
         loader=FileSystemLoader(config.PROMPTS_DIR),
         undefined=StrictUndefined,
@@ -58,51 +90,15 @@ def run(run_dir: Path) -> Path:
         lstrip_blocks=True,
         keep_trailing_newline=True,
     )
-    text = env.get_template(config.PROMPT_TEMPLATE).render(
-        # 1 페르소나
-        name=parent["name"],
-        relation=parent["relation"],
-        year=persona["year"],
-        parent_age=persona["parent_age"],
-        mode=persona["mode"],
-        death_age=parent.get("death_age"),
-        life=_life_at(parent, persona["parent_age"]),
-        child=letter["child"],
-        child_age=persona["child_age"],
-        now_year=date.today().year,
-        # 2 말투
-        address=voice["address"],
-        endings=voice.get("endings", []),
-        habit=voice.get("habit"),
-        notes=voice.get("notes"),
-        samples=voice.get("samples", []),
-        # 3 기억 카드
-        cards=[_card_line(card) for card in memories.get("top_k", [])],
-        # 4 자녀 편지 (읽은 글자 그대로)
-        letter=letter["text"].strip(),
-    )
-
-    out = run_dir / OUTPUT
-    out.write_text(text, encoding="utf-8")
-    return out
+    return env.get_template(name)
 
 
-def _load(path: Path) -> dict:
-    if not path.exists():
-        raise FileNotFoundError(f"{path.name}이(가) 없다. 앞 단계를 먼저 실행한다")
-    return json.loads(path.read_text(encoding="utf-8"))
+def _life_at(life: list[schemas.LifeStage], age: int) -> schemas.LifeStage | None:
+    """그 나이에 해당하는 시기(사는 곳, 하던 일)를 찾는다."""
+    return next((stage for stage in life if stage.age_from <= age <= stage.age_to), None)
 
 
-def _life_at(parent: dict, age: int) -> dict | None:
-    """parent.json의 life에서 그 나이에 해당하는 시기(사는 곳, 하던 일)를 찾는다."""
-    for period in parent.get("life", []):
-        if period["age_from"] <= age <= period["age_to"]:
-            return period
-    return None
-
-
-def _card_line(card: dict) -> str:
-    """기억 카드 한 장을 "[m_017] 25세, 은행 원서 6번 탈락, 막막함" 한 줄로 만든다. 없는 칸은 건너뛴다."""
-    parts = [f"{card['age']}세"] if card.get("age") else []
-    parts += [card[key] for key in ("event", "feeling") if card.get(key)]
-    return f"[{card['id']}] " + ", ".join(parts)
+def _card_line(card: schemas.Card) -> str:
+    """기억 카드 한 장을 "[m_017] 25세, 은행 원서 6번 탈락, 막막함" 한 줄로 만든다. 감정이 비면 건너뛴다."""
+    parts = [f"{card.age}세", card.event] + ([card.feeling] if card.feeling else [])
+    return f"[{card.id}] " + ", ".join(parts)

@@ -1,0 +1,270 @@
+# (2026-11-29) @Jaehyun-Byun studio의 단계 보기 탭: 가족과 편지를 골라 실행을 만들고, 7단계를 하나씩 돌리며 결과 파일을 보고 고칠 수 있는 개발용 화면입니다.
+
+"""
+단계 보기 탭
+
+왼쪽    새 실행 만들기 (시험 편지, 직접 쓰기, 사진 올리기), 실행 기록 고르기
+가운데  주문서와 들어온 편지, 진행 상황, 단계마다 실행 버튼과 결과 (예시로 채우기, 고쳐 저장, 지우기)
+
+화면은 실행 폴더를 보여 주고 고칠 뿐이다. 단계 실행은 pipeline.py와 runs.py에 맡긴다.
+"""
+
+from datetime import date
+from pathlib import Path
+from typing import get_args
+
+import streamlit as st
+
+import claude
+import config
+import materials
+import pipeline
+import runs
+import schemas
+from steps import ALL_STEPS, is_stub
+from steps import persona as persona_step
+
+TEXT_TYPES = {".json", ".txt", ".md"}
+IMAGE_TYPES = {".png", ".jpg", ".jpeg"}
+BADGE = {
+    "done": ":green-background[완료]",
+    "stand_in": ":blue-background[대역]",
+    "waiting": ":gray-background[대기]",
+    "not_built": ":orange-background[미구현]",
+    "missing_input": ":orange-background[입력 없음]",
+    "error": ":red-background[오류]",
+}
+NOTICE = {"done": st.success, "not_built": st.warning, "missing_input": st.warning, "error": st.error}
+
+
+# ---------------- 왼쪽: 새 실행 만들기 ----------------
+
+
+def new_run_form() -> None:
+    """시험 편지, 직접 쓴 글, 사진 중 하나로 새 실행 폴더를 만든다."""
+    source = st.radio("편지", ["시험 편지", "직접 쓰기", "사진 올리기"], horizontal=True)
+    letter, text, upload = None, "", None
+    try:
+        if source == "시험 편지":
+            paths = materials.list_letters()
+            if not paths:
+                st.info("letters/에 시험 편지가 없다")
+                return
+            letter = materials.load_letter(st.selectbox("시험 편지", paths, format_func=lambda path: path.stem))
+            family = materials.load_family(letter.family_id)
+            age = letter.child_age
+            st.caption(letter.text.replace("\n", "  \n") if letter.text else "(사진만 있는 편지)")
+        else:
+            family_ids = materials.list_families()
+            if not family_ids:
+                st.info("families/에 가족이 없다")
+                return
+            family = materials.load_family(st.selectbox("가족", family_ids, format_func=materials.family_label))
+            age = family.child_age_on(date.today()) or 25
+            if source == "직접 쓰기":
+                text = st.text_area("편지 내용", height=150)
+            else:
+                upload = st.file_uploader("편지 사진", type=[suffix.lstrip(".") for suffix in schemas.FAX_SUFFIXES])
+    except (OSError, ValueError) as error:
+        st.error(str(error))
+        return
+
+    child_age = int(st.number_input("자녀 나이", min_value=1, max_value=130, value=age))
+    persona = persona_step.decide(family, child_age)
+    st.caption(f"→ {persona.year}년, {persona.parent_age}살의 {family.parent_name} ({persona.mode} 모드)")
+
+    use_photo = False
+    if letter is not None and letter.photo is not None and letter.text:
+        use_photo = st.checkbox("글 대신 사진으로 넣기 (1단계 사진 읽기 시험)")
+
+    with st.expander("설정"):
+        prompts = sorted(path.name for path in config.PROMPTS_DIR.glob("reply_*.txt"))
+        reply_prompt = st.selectbox(
+            "답장 지시서", prompts, index=prompts.index(config.PROMPT_TEMPLATE) if config.PROMPT_TEMPLATE in prompts else 0
+        )
+        efforts = list(get_args(schemas.Effort))
+        effort = st.select_slider(
+            "생각 깊이", efforts, value=config.GENERATE_EFFORT if config.GENERATE_EFFORT in efforts else "high"
+        )
+        fake = st.toggle("가짜 모드 (Claude 대신 예시 답, 무료)", value=not config.has_api_key())
+
+    if not st.button("새 실행 만들기", type="primary", width="stretch"):
+        return
+    try:
+        settings = schemas.Settings(reply_prompt=reply_prompt, effort=effort, fake=fake)
+        if letter is not None:
+            run_dir = materials.start_run(letter, child_age=child_age, settings=settings, photo=use_photo, source="studio")
+        else:
+            request = schemas.Request(family_id=family.family_id, child_age=child_age, source="studio", settings=settings)
+            if source == "직접 쓰기":
+                run_dir = runs.create(request, family, letter_text=text)
+            elif upload is None:
+                raise ValueError("편지 사진을 먼저 올린다")
+            else:
+                run_dir = runs.create(request, family, fax=(upload.name, upload.getvalue()))
+    except (OSError, ValueError) as error:
+        st.error(str(error))
+        return
+    st.session_state["run"] = run_dir.name
+    st.rerun()
+
+
+with st.sidebar:
+    st.subheader("새 실행")
+    new_run_form()
+
+    st.divider()
+    all_runs = runs.list_runs()
+    if all_runs:
+        names = [d.name for d in all_runs]
+        current = st.session_state.get("run", names[0])
+        st.session_state["run"] = st.selectbox("실행 기록", names, index=names.index(current) if current in names else 0)
+    st.caption(f"모델: {config.GENERATE_MODEL} / 검증: {config.VERIFY_MODEL}")
+    if not config.has_api_key():
+        st.warning("API 키가 없다. inkback\\.env에 넣어야 AI 단계가 돈다. 그 전에는 가짜 모드로 흐름을 시험한다.")
+
+
+if "run" not in st.session_state:
+    st.title("단계 보기")
+    st.info("왼쪽에서 편지를 고르고 '새 실행 만들기'를 누른다.")
+    st.stop()
+
+run_dir = runs.RUNS_DIR / st.session_state["run"]
+try:
+    log = runs.read(run_dir, "run.json")
+except (FileNotFoundError, ValueError):
+    log = None  # 예전 방식으로 만든 실행
+
+
+# ---------------- 가운데: 보여 주기와 고치기 ----------------
+
+
+def step_status(step) -> str:
+    entry = log.steps.get(str(step.STEP)) if log else None
+    if runs.output_of(step, run_dir):
+        return "stand_in" if entry and entry.status == "done" and entry.stand_in else "done"
+    if entry and entry.status != "done":
+        return entry.status
+    return "not_built" if is_stub(step) else "waiting"
+
+
+def edit_file(path: Path, key: str, deletable: bool = True) -> None:
+    """텍스트 파일을 보여 주고 고쳐 저장할 수 있게 한다. JSON은 schemas의 모양 검사를 거친다."""
+    text = st.text_area(path.name, path.read_text(encoding="utf-8"), height=260, key=f"ta{key}{path.stat().st_mtime}")
+    left, right = st.columns(2)
+    if left.button("고친 내용 저장", key=f"save{key}", width="stretch"):
+        try:
+            runs.write(path.parent, path.name, text)
+        except ValueError as error:
+            st.error(str(error))
+        else:
+            st.toast(f"{path.name} 저장")
+            st.rerun()
+    if deletable and right.button("결과 지우기", key=f"del{key}", width="stretch"):
+        path.unlink()
+        st.rerun()
+
+
+def show_result(step) -> None:
+    """단계 결과 파일을 보여 준다. 없으면 예시로 채울 수 있다."""
+    out = runs.output_of(step, run_dir)
+    if out is None:
+        if step.EXAMPLE is not None and st.button(
+            "예시로 채우기", key=f"ex{step.STEP}", help="이 단계 대신 예시 결과를 넣어 다음 단계를 시험한다"
+        ):
+            runs.write(run_dir, step.OUTPUT, step.EXAMPLE)
+            st.rerun()
+        return
+    if out.suffix in IMAGE_TYPES:
+        st.image(str(out), width="stretch")
+    elif out.suffix in TEXT_TYPES:
+        edit_file(out, f"step{step.STEP}")
+    else:
+        st.download_button(f"{out.name} 받기", out.read_bytes(), file_name=out.name, key=f"dl{step.STEP}")
+
+
+def show_order() -> None:
+    """주문서(request.json)와 들어온 편지를 보여 준다."""
+    try:
+        request = runs.read(run_dir, "request.json")
+        family = runs.read(run_dir, "family.json")
+    except (FileNotFoundError, ValueError) as error:
+        st.warning(f"주문서를 읽지 못했다. 예전 방식의 실행이면 새로 만든다.\n\n{error}")
+    else:
+        st.markdown(f"**{family.child_name}({request.child_age}살)의 편지 → {family.parent_name}({family.relation})**")
+        settings = request.settings
+        st.caption(
+            f"보낸 날 {request.sent_on}  |  지시서 {settings.reply_prompt}  |  "
+            + ("가짜 모드" if settings.fake else f"생각 깊이 {settings.effort}")
+            + f"  |  {request.source} {request.letter_id}"
+        )
+    typed = run_dir / "letter_in.txt"
+    photo = runs.find(run_dir, "fax_in.*")
+    if typed.exists():
+        with st.container(border=True):
+            st.text(typed.read_text(encoding="utf-8"))
+    elif photo is not None and photo.suffix in IMAGE_TYPES:
+        st.image(str(photo), caption=f"받은 편지 ({photo.name})", width="stretch")
+    elif photo is not None:
+        st.caption(f"받은 편지: {photo.name} (화면 미리보기 없음)")
+
+
+def calls_note(calls) -> str:
+    """단계가 부른 Claude: 토큰 수, 가짜 모드면 '가짜 답'."""
+    if any(call.model == claude.FAKE_MODEL for call in calls):
+        return ", 가짜 답"
+    used = sum(call.input_tokens + call.output_tokens for call in calls)
+    return f", 토큰 {used:,}" if used else ""
+
+
+# ---------------- 가운데: 화면 ----------------
+st.title(f"실행 {run_dir.name}")
+top_l, top_r = st.columns([1, 2])
+with top_l:
+    show_order()
+with top_r:
+    st.markdown("**진행 상황**")
+    for step in ALL_STEPS:
+        st.markdown(f"{step.STEP}. {step.NAME}  {BADGE[step_status(step)]}")
+    if log and (run_dir / "request.json").exists():
+        st.caption(f"기록: {runs.summary(run_dir)} (단계마다 마지막 실행 기준)")
+    st.caption(f"결과 파일 위치: {run_dir}")
+    if st.button("이어서 끝까지 실행", type="primary", help="결과가 없는 단계부터 차례로 돌리고, 완료가 아닌 단계에서 멈춘다"):
+        with st.spinner("단계를 차례로 돌리는 중..."):
+            results = pipeline.run(run_dir)
+        if results and results[-1][1].status != "done":
+            stopped_step, stopped = results[-1]
+            st.session_state[f"msg{stopped_step.STEP}"] = stopped
+        st.rerun()
+
+st.divider()
+
+for step in ALL_STEPS:
+    status = step_status(step)
+    entry = log.steps.get(str(step.STEP)) if log else None
+    with st.container(border=True):
+        head_l, head_r = st.columns([4, 1])
+        head_l.subheader(f"{step.STEP}. {step.NAME}  {BADGE[status]}")
+        info = [step.DOES, f"도구: {step.TOOL}", f"{', '.join(step.INPUTS).replace('|', ' 또는 ')} → {step.OUTPUT}"]
+        if is_stub(step):
+            note = runs.stand_in_note(step)
+            info.append(f"개발 {step.PHASE}단계에서 만든다" + (f". 그때까지 대역: {note}" if note else ""))
+        if entry:
+            info.append(f"마지막 실행 {entry.seconds}초" + calls_note(entry.calls))
+        head_l.caption("  |  ".join(info))
+        if head_r.button("이 단계 실행", key=f"run{step.STEP}", width="stretch"):
+            st.session_state[f"msg{step.STEP}"] = runs.run_step(step, run_dir)
+            st.rerun()
+
+        msg = st.session_state.pop(f"msg{step.STEP}", None)
+        if msg is not None:
+            NOTICE[msg.status](msg.message if msg.status != "error" else "오류가 났다")
+            if msg.status == "error":
+                st.code(msg.message)
+        show_result(step)
+
+with st.expander("이 실행의 주문서와 가족 사본 고치기 (request.json, family.json)"):
+    st.caption("이 실행에서만 바뀐다. families/의 원본은 그대로다.")
+    for name in ("request.json", "family.json"):
+        if (run_dir / name).exists():
+            edit_file(run_dir / name, name, deletable=False)

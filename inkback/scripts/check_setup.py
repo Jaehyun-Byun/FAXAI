@@ -1,4 +1,4 @@
-# (2026-11-29) @Jaehyun-Byun 0단계 준비가 끝났는지 한 번에 점검하는 스크립트입니다. Python, 패키지, API 키, Claude 연결을 차례로 확인합니다.
+# (2026-11-29) @Jaehyun-Byun 준비가 끝났는지 한 번에 점검하는 스크립트입니다. Python, 패키지, 재료(가족, 시험 편지), API 키, Claude 연결을 차례로 확인합니다.
 
 import importlib
 import sys
@@ -20,21 +20,33 @@ v = sys.version_info
 report(v >= (3, 12), "Python 3.12 이상", f"현재 {v.major}.{v.minor}.{v.micro}")
 
 # 2. 패키지 설치
-for pkg in ("anthropic", "dotenv", "pydantic", "jinja2", "pytest"):
+for pkg in ("anthropic", "dotenv", "pydantic", "jinja2", "pytest", "streamlit"):
     try:
         mod = importlib.import_module(pkg)
         report(True, f"패키지 {pkg}", getattr(mod, "__version__", "설치됨"))
     except ImportError:
         report(False, f"패키지 {pkg}", "requirements.txt로 설치 필요")
 
-# 3. API 키 (.env)
+# 3. 재료 (families/, private/, letters/): 모양이 틀린 파일이 있으면 어디가 틀렸는지 보여 준다
 import config  # noqa: E402
+import materials  # noqa: E402
+
+try:
+    family_ids = materials.list_families()
+    for family_id in family_ids:
+        materials.load_family(family_id)
+    letters = [materials.load_letter(path) for path in materials.list_letters()]
+    report(bool(family_ids), "재료", f"가족 {len(family_ids)}, 시험 편지 {len(letters)}")
+except (OSError, ValueError) as error:
+    report(False, "재료", str(error))
+
+# 4. API 키 (.env)
 
 env_exists = (config.ROOT / ".env").exists()
 report(env_exists, ".env 파일", "있음" if env_exists else ".env.example을 복사해 .env를 만든다")
 report(config.has_api_key(), "ANTHROPIC_API_KEY", "설정됨" if config.has_api_key() else ".env에 키를 붙여 넣는다")
 
-# 4. Claude 연결 (키가 있을 때만, 짧은 요청 1번)
+# 5. Claude 연결 (키가 있을 때만, 짧은 요청 1번)
 if config.has_api_key():
     import anthropic
 
@@ -66,4 +78,4 @@ else:
     print("[건너뜀] Claude 연결  (API 키를 넣은 뒤 다시 실행)")
 
 print()
-print("0단계 준비 완료" if all(results) and config.has_api_key() else "아직 남은 항목이 있다. [실패] 줄을 확인")
+print("준비 완료" if all(results) and config.has_api_key() else "아직 남은 항목이 있다. [실패] 줄을 확인")
