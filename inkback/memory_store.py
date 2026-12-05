@@ -55,6 +55,7 @@ TABLES = (
     "families",
     "era_events",
     "era_terms",
+    "era_speech",
     "store_info",
 )
 FAMILY_TABLES = ("raw_items", "life_periods", "age_snapshots", "people", "voice_profiles", "reflections")
@@ -246,8 +247,8 @@ def sync(family_ids: list[str] | None = None, *, embedder=None, say=print) -> li
     with connect() as conn:
         if ensure_schema(conn):
             say("표를 새로 만들었다 (처음이거나 memory_store_schema.sql이 바뀌었다)")
-        events, terms = _sync_era(conn)
-        say(f"시대 자료: 사건 {events}개, 말 {terms}개")
+        events, terms, speech = _sync_era(conn)
+        say(f"시대 자료: 사건 {events}개, 말 {terms}개, 또래 말 {speech}개")
         ids = family_ids or materials_loader.list_families()
         reports = [_sync_family(conn, family_id, embedder, say) for family_id in ids]
         if not family_ids:
@@ -258,10 +259,12 @@ def sync(family_ids: list[str] | None = None, *, embedder=None, say=print) -> li
     return reports
 
 
-def _sync_era(conn) -> tuple[int, int]:
+def _sync_era(conn) -> tuple[int, int, int]:
     events, terms = materials_loader.load_era()
+    speech = materials_loader.load_era_speech()
     conn.execute("DELETE FROM era_events")
     conn.execute("DELETE FROM era_terms")
+    conn.execute("DELETE FROM era_speech")
     with conn.cursor() as cur:
         cur.executemany(
             "INSERT INTO era_events (event_id, occurred_on, date_precision, title, detail, kind, tags) "
@@ -276,7 +279,12 @@ def _sync_era(conn) -> tuple[int, int]:
                 for t in terms
             ],
         )
-    return len(events), len(terms)
+        cur.executemany(
+            "INSERT INTO era_speech (text, means, kind, since, since_note, until, who, how, source, url) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            [(s.text, s.means, s.kind, s.since, s.since_note, s.until, s.who, s.how, s.source, s.url) for s in speech],
+        )
+    return len(events), len(terms), len(speech)
 
 
 def _sync_family(conn, family_id: str, embedder, say) -> dict:
@@ -549,7 +557,7 @@ def status() -> dict:
     """가족별로 무엇이 몇 개 들어 있고, 파일과 같은지."""
     with connect() as conn:
         if stored_schema_hash(conn) != schema_hash():
-            return {"ready": False, "families": [], "era": (0, 0)}
+            return {"ready": False, "families": [], "era": (0, 0, 0)}
         rows = conn.execute(
             """
             SELECT f.family_id, f.parent_name, f.relation, f.child_name, f.cards_hash, f.synced_at,
@@ -565,7 +573,9 @@ def status() -> dict:
             """,
             (config.EMBED_MODEL,),
         ).fetchall()
-        era = conn.execute("SELECT (SELECT count(*) FROM era_events), (SELECT count(*) FROM era_terms)").fetchone()
+        era = conn.execute(
+            "SELECT (SELECT count(*) FROM era_events), (SELECT count(*) FROM era_terms), (SELECT count(*) FROM era_speech)"
+        ).fetchone()
     families = []
     for family_id, name, relation, child, stored_hash, synced_at, cards, embedded, snaps, people, refl, raw in rows:
         try:
@@ -707,8 +717,8 @@ def _print_status() -> None:
     if not result["ready"]:
         print("기억 DB에 표가 없거나 스키마가 바뀌었다. python memory_store.py sync를 한다")
         return
-    events, terms = result["era"]
-    print(f"시대 자료: 사건 {events}개, 말 {terms}개   (임베딩 모델 {config.EMBED_MODEL})")
+    events, terms, speech = result["era"]
+    print(f"시대 자료: 사건 {events}개, 말 {terms}개, 또래 말 {speech}개   (임베딩 모델 {config.EMBED_MODEL})")
     for row in result["families"]:
         mark = "파일과 같음" if row["same_as_files"] else "파일이 바뀌었다 -> sync"
         print(

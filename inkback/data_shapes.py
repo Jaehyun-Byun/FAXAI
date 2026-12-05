@@ -482,7 +482,7 @@ class Draft(Shape):
     """답장 초안. 이 모양을 벗어난 답은 API가 막는다."""
 
     body: str = Field(description="편지 본문. 머리말, 서명, P.S. 제외")
-    ps: str = Field(description="P.S. 질문 한 문장")
+    ps: str = Field(default="", description="P.S. 질문 한 문장. 지시문의 [출력 형식]에 ps가 없으면(v4) 빈 글자")
     cited: list[str] = Field(description="본문에서 꺼낸 기억 카드 id 목록")
 
 

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import claude_api
 import config
+import reply_checks
 import run_folder
 import data_shapes
 
@@ -45,12 +46,16 @@ EXAMPLE = {
 def run(run_dir: Path) -> Path:
     """INPUTS를 읽어 OUTPUT을 만들고 그 경로를 돌려준다."""
     request = run_folder.read(run_dir, "request.json")
+    prompt = run_folder.read(run_dir, "prompt.txt")
     draft = claude_api.parse(
         model=config.GENERATE_MODEL,
-        system=run_folder.read(run_dir, "prompt.txt"),
+        system=prompt,
         user=ASK,
         output_format=data_shapes.Draft,
         example=EXAMPLE,
         effort=request.settings.effort,
     )
+    if not reply_checks.asks_ps(prompt):
+        # 지시서 v4는 P.S.를 쓰지 않는다 (2026-12-05). Claude가 그래도 채웠거나 가짜 모드 예시에 있으면 비운다
+        draft = draft.model_copy(update={"ps": ""})
     return run_folder.write(run_dir, OUTPUT, draft)

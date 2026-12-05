@@ -15,7 +15,7 @@ prompt.txt가 없거나 그 문장이 없으면 LENGTH, CARDS를 쓴다. 호칭�
 점검 순서
   분량       본문 글자 수 (줄바꿈 빼고). 지시문의 "본문은 900~1100자로", 없으면 400~600자
   호칭       본문이 호칭("민지야")으로 시작하나
-  P.S.       물음표로 끝나는 질문인가
+  P.S.       물음표로 끝나는 질문인가. 지시문의 [출력 형식]에 ps가 없으면(v4) 건너뛴다
   금지어      주문서의 avoid (시험 편지의 머리말에서 온다. 없으면 건너뛴다)
   그 시절 말  답장 시점에 아직 없던 말(Data_era/era_terms.json)이 없나
   아는 사람   답장 시점에 아직 만나지 않은 사람의 이름(people.json의 names)이 없나. 이름을 적어 둔 가족만
@@ -34,6 +34,7 @@ LENGTH = (400, 600)  # 지시문에서 읽지 못할 때의 본문 글자 수, �
 CARDS = (2, 3)  # 지시문에서 읽지 못할 때의 기억 카드 수 (지시서 v1 규칙 4, v2와 v3 규칙 7). 넘긴 카드가 더 적으면 그만큼만
 LENGTH_RULE = re.compile(r"본문은 (\d+)~(\d+)자")  # v1~v4 모두 이렇게 쓴다
 CARDS_RULE = re.compile(r"기억(?: 카드)?[은는] (\d+)~(\d+)[장개]")  # v1 "기억은 2~3개만", v2 이후 "기억 카드는 2~3장만"
+PS_RULE = "- ps:"  # v1~v3의 [출력 형식]에만 있다. v4는 P.S.를 쓰지 않는다 (2026-12-05)
 
 
 @dataclass
@@ -63,8 +64,9 @@ def check(run_dir: Path) -> list[Check]:
     ok = body.startswith(address)
     results.append(Check(ok, "호칭 시작" if ok else f'"{address}"로 시작하지 않음'))
 
-    ok = ps.endswith("?")
-    results.append(Check(ok, "P.S. 질문" if ok else "P.S.가 질문이 아님"))
+    if asks_ps(prompt):
+        ok = ps.endswith("?")
+        results.append(Check(ok, "P.S. 질문" if ok else "P.S.가 질문이 아님"))
 
     if request.avoid:
         found = [(word, (body + ps).count(word)) for word in request.avoid]
@@ -96,6 +98,11 @@ def rule_range(prompt: str, rule: re.Pattern, default: tuple[int, int]) -> tuple
     """지시문에 적힌 범위 ("본문은 900~1100자로" -> (900, 1100)). 없으면 default."""
     found = rule.search(prompt)
     return (int(found.group(1)), int(found.group(2))) if found else default
+
+
+def asks_ps(prompt: str) -> bool:
+    """지시문이 P.S.를 쓰라고 하나. [출력 형식]에 "- ps:" 줄이 있으면 그렇다 (v1~v3). 지시문이 없으면 예전처럼 쓴다고 본다."""
+    return not prompt or PS_RULE in prompt
 
 
 def _prompt_text(run_dir: Path) -> str:

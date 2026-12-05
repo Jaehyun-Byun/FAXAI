@@ -53,7 +53,9 @@ def compose(run_dir: Path) -> str:
     persona = run_folder.read(run_dir, "persona.json")
     reply = run_folder.read(run_dir, "reply.json")
     sign = f"{persona.year}년, {_korean_age(persona.parent_age)}의 {_signed_name(family.parent_name)}"
-    return f"{reply.body.strip()}\n\n{sign}\n\nP.S. {reply.ps.strip()}"
+    text = f"{reply.body.strip()}\n\n{sign}"
+    # 지시서 v4는 P.S.를 쓰지 않는다 (2026-12-05). ps가 비어 있으면 서명으로 끝난다
+    return f"{text}\n\nP.S. {reply.ps.strip()}" if reply.ps.strip() else text
 
 
 def _korean_age(age: int) -> str:

@@ -5,6 +5,7 @@
 -- 가족마다                                         모든 가족이 같이
 --   families        부모 한 사람과 자녀 한 사람       era_events   실제 시대 사건 (언제 일어났나)
 --   raw_items       전처리 전 원문 (고치지 않음)      era_terms    시대 말과 물건 (언제부터 있었나)
+--                                                     era_speech   그 무렵 또래가 쓰던 말 (출처와 함께)
 --   life_periods    나이대별 사는 곳과 하던 일
 --   age_snapshots   나이마다 답장 시점과 그때의 삶
 --   people          만난 날과 시기별 관계가 붙은 사람
@@ -179,6 +180,23 @@ CREATE TABLE IF NOT EXISTS era_terms (
     note            text NOT NULL DEFAULT '',
     instead         text NOT NULL DEFAULT ''                 -- 그 전에는 무엇을 썼나
 );
+
+-- 그 무렵 또래가 쓰던 말 (Data_era/era_speech.json): 유행어, PC통신 말, 삐삐 숫자, 이모티콘.
+-- since는 처음 쓰인 날이 아니라 쓰였다고 확인한 그때 자료(신문 연말 유행어 정리 등)의 날짜다.
+-- 지시서 v4가 답장 시점 전 5년 사이의 말만 넣는다 (지시문은 파일에서 읽고, 이 표는 보관하고 살펴보는 용도)
+CREATE TABLE IF NOT EXISTS era_speech (
+    text        text PRIMARY KEY,
+    means       text NOT NULL,
+    kind        text NOT NULL,                               -- 유행어, PC통신 말, 삐삐 숫자, 이모티콘
+    since       date NOT NULL,
+    since_note  text NOT NULL DEFAULT '',                    -- since를 추정으로 잡았으면 그 까닭
+    until       date,                                        -- 거의 쓰지 않게 된 때
+    who         text NOT NULL DEFAULT '',                    -- 누가 쓰던 말인가
+    how         text NOT NULL DEFAULT '',                    -- 편지에서 어떻게 쓰나
+    source      text NOT NULL,                               -- 자료 이름과 날짜
+    url         text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS era_speech_by_date ON era_speech (since);
 
 -- 사람이 DB를 열어 볼 때 쓰는 보기: 가족별 기억 카드를 일어난 순서대로, 임베딩이 있는지와 함께
 CREATE OR REPLACE VIEW card_timeline AS

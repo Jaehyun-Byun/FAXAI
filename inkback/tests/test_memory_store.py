@@ -64,9 +64,13 @@ def test_sync_copies_files_into_tables(memorydb, dated_family):
         as_of = conn.execute("SELECT as_of FROM age_snapshots WHERE family_id = 't09' AND age = 26").fetchone()[0]
         hidden = conn.execute("SELECT card_id FROM memory_cards WHERE NOT visible_to_child").fetchall()
         events = conn.execute("SELECT count(*) FROM era_events").fetchone()[0]
+        speech = dict(conn.execute("SELECT text, since FROM era_speech").fetchall())
     assert as_of == date(1997, 9, 9)
     assert hidden == [("m_6",)]
     assert events == len(materials_loader.load_era()[0])
+    assert len(speech) == len(materials_loader.load_era_speech())  # 그 무렵 또래 말도 출처와 함께 들어간다
+    assert speech["방가방가"] == date(1995, 12, 30) and speech["왕따"] == date(1997, 12, 30)
+    assert memorydb.status()["era"][2] == len(speech)
 
 
 @pytest.mark.memorydb
