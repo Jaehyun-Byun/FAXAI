@@ -11,7 +11,7 @@
 사진 편지를 읽는 순서
   1. 사진을 연다. 휴대폰 사진은 찍은 방향대로 바로 세운다 (사진에 든 회전 정보)
   2. Claude가 한 번에 보는 크기(긴 변 2576픽셀, 375만 화소)보다 크면 줄인다. 팩스 PDF는 그대로 보낸다
-  3. 사진과 읽기 규칙(READ_RULES)을 Claude에게 보낸다
+  3. 사진과 읽기 규칙(prompting/letter_reading_prompting.txt)을 Claude에게 보낸다
   4. Claude는 쓴 그대로 옮긴 글(text)과 읽기 어려웠던 곳(unclear)을 정해 둔 모양(Reading)으로 돌려준다
   5. letter.json에 method "ocr"로 남긴다
 """
@@ -26,6 +26,7 @@ from pydantic import Field
 import claude_api
 import config
 import data_shapes
+import materials_loader
 import run_folder
 
 STEP = 1
@@ -54,20 +55,8 @@ EXAMPLE = {
     "unclear": [],
 }
 
-READ_RULES = """\
-너는 손으로 쓴 한국어 편지를 글자로 옮겨 적는 사람이다. 사진 속 편지를 쓴 사람이 쓴 그대로 옮긴다.
-
-옮기는 규칙
-1. 보이는 글자만 옮긴다. 맞춤법, 띄어쓰기, 말투, 문장 부호를 고치지 않는다. 틀린 글자도 틀린 그대로 둔다.
-2. 줄은 편지의 줄 그대로 나누고, 빈 줄로 띄운 곳은 빈 줄로 둔다.
-3. 줄을 그어 지운 글자는 옮기지 않는다. 줄 사이에 끼워 쓴 글자는 들어갈 자리에 넣는다.
-4. 그림, 낙서, 편지지 무늬, 인쇄된 글자(편지지 상표, 팩스 머리글)는 옮기지 않는다.
-5. 읽기 어려운 글자는 앞뒤 문맥으로 가장 그럴듯한 글자를 쓰고, 그 자리를 unclear에 적는다.
-   예: "3번째 줄 '잠이': '감이'일 수도 있다"
-6. 끝내 읽을 수 없는 글자는 한 글자마다 [?]로 쓰고, 그 자리를 unclear에 적는다.
-7. 편지에 없는 말을 보태거나 빼지 않는다. 요약하거나 설명하지 않는다.
-8. 사진에 편지가 없거나 글을 하나도 읽을 수 없으면 text를 비운다.
-"""
+# 사진을 읽는 Claude에게 주는 규칙(system). 글은 prompting/ 안의 파일에 있고, 읽을 때마다 새로 읽는다 (고치면 바로 쓴다)
+READ_RULES_FILE = "letter_reading_prompting.txt"
 
 ASK = "자녀가 부모에게 쓴 손글씨 편지다. 사진이 여러 장이면 순서대로 이어서, 규칙대로 옮겨 적는다."
 
@@ -96,7 +85,7 @@ def read_photo(path: Path) -> Reading:
     """사진 편지를 Claude에게 보여 주고, 쓴 그대로 옮긴 글과 읽기 어려웠던 곳을 받는다."""
     reading = claude_api.parse(
         model=config.GENERATE_MODEL,
-        system=READ_RULES,
+        system=materials_loader.prompt_text(READ_RULES_FILE),
         user=[*photo_blocks(path), {"type": "text", "text": ASK}],
         output_format=Reading,
         example={"text": EXAMPLE["text"], "unclear": EXAMPLE["unclear"]},

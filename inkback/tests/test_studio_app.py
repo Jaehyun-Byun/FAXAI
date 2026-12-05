@@ -56,7 +56,7 @@ def test_step_view_runs_to_the_end(runs_dir):
 
     click(app, "이어서 끝까지 실행")
     badges = [block.value for block in app.markdown if block.value[:2] in {f"{n}." for n in range(1, 8)}]
-    assert [badge.endswith("[대역]") for badge in badges] == [False, False, True, False, False, True, True]
+    assert [badge.endswith("[대역]") for badge in badges] == [False, False, True, False, False, False, True]
     assert (run_dir / "reply.md").exists()
 
 

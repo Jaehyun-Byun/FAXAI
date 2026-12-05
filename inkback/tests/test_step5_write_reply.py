@@ -3,6 +3,7 @@
 import pytest
 
 import claude_api
+import config
 import run_folder
 import data_shapes
 from conftest import FAKE
@@ -30,6 +31,16 @@ def test_generate_writes_draft(new_run, fake_claude):
     assert request["messages"] == [{"role": "user", "content": step5_write_reply.ASK}]
     assert request["output_format"] is data_shapes.Draft
     assert "temperature" not in request  # 지금 모델은 temperature를 받지 않는다
+
+
+def test_opus_gets_the_fallback(new_run, fake_claude, monkeypatch):
+    """답장 모델(Opus)은 안전 분류기가 드물게 거절하면 서버가 대체 모델로 다시 돌린다. Haiku(6단계)는 받지 않는다."""
+    monkeypatch.setattr(config, "GENERATE_MODEL", "claude-opus-5-5")
+    run_dir = ready_run(new_run)
+    fake_claude.answer(DRAFT)
+    step5_write_reply.run(run_dir)
+    request = fake_claude.requests[0]
+    assert (request["model"], request["betas"], request["fallbacks"]) == ("claude-opus-5-5", [claude_api.FALLBACK_BETA], "default")
 
 
 def test_effort_comes_from_request(new_run, fake_claude):

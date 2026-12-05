@@ -1,0 +1,10 @@
+{# (2026-12-05) @Jaehyun-Byun 답장 지시문 v3입니다 (기본). v2를 읽기 쉬운 부품(*_prompting.txt)으로 나눠 아래 순서로 이어 붙이고, 심리학과 상담학 근거로 쓴 [위로하는 법](empathy_prompting.txt)을 자녀 편지 바로 뒤에 더했습니다. 위로하는 법을 빼면 v2와 글자가 같습니다. 4단계(steps/step4_build_prompt.py)가 {{ }} 자리를 채워 실행 폴더의 prompt.txt로 만들고, 5단계가 그대로 Claude에 보냅니다. 부품을 고치면 v3에 바로 반영되고, reply_v1.txt와 reply_v2.txt는 비교용으로 그대로 둡니다. 안내는 prompting/README.md #}
+{% include "persona_prompting.txt" %}
+{% include "voice_prompting.txt" %}
+{% include "era_prompting.txt" %}
+{% include "memory_prompting.txt" %}
+[자녀 편지]
+{{ letter }}
+
+{% include "empathy_prompting.txt" %}
+{% include "rules_prompting.txt" %}

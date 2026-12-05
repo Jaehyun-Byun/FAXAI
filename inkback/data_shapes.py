@@ -94,8 +94,8 @@ class Phrase(Shape):
 class Voice(Shape):
     """말투 (voice.json): 답장의 호칭, 어미, 말버릇, 특징, 예시 문장.
 
-    아래 칸은 기억 DB와 다음 지시서가 쓴다 (지금의 reply_v1은 위의 다섯 칸만 쓴다).
-      signature   편지 끝 서명. {나이}에 "스물세" 같은 한국어 나이가 들어간다
+    아래 칸은 기억 DB와 지시서 reply_v2가 쓴다 (reply_v1은 위의 다섯 칸만 쓴다).
+      signature   편지 끝 서명. {나이}에 "스물세" 같은 한국어 나이가 들어간다 (서명은 7단계가 붙이므로 지시문과 style에는 넣지 않는다)
       phrases     말버릇. from_age가 있으면 그 나이부터 쓰는 말이다
       style       문체 규칙
       by_stage    답장 시점에 자녀가 어디쯤 있느냐(태어나기 전, 배 속, 갓 태어남, 자라는 중)에 따라 달라지는 태도
@@ -187,6 +187,9 @@ class Person(Shape):
     relation: str = Field(min_length=1)
     called: str = ""  # 부모가 그 사람을 부르는 말
     to_child: str = ""  # 자녀에게 그 사람을 말할 때: 외할머니, 네 아빠
+    # 답장에서 이 사람을 가리키는 이름. 아직 만나지 않은 때의 답장에 나오면 자동 점검과 근거 검증이 잡는다.
+    # "한태호", "태호"처럼 이 사람만 가리키는 이름만 넣는다. "사장", "시어머니"처럼 보통 말과 겹치는 호칭은 넣지 않는다
+    names: list[str] = []
     first_met: date | None = None  # 처음 안 날. 비우면 태어날 때부터
     first_met_precision: Precision | None = None
     roles: list[Role] = []
@@ -351,11 +354,20 @@ class EraTerm(Shape):
     since_precision: Precision
     common_from: date | None = None
     until: date | None = None  # 거의 쓰지 않게 된 때
-    note: str = ""
-    instead: str = ""  # 그 전에는 무엇을 썼나
+    note: str = ""  # 지금 돌아본 설명이라 뒤의 일이 섞일 수 있다. 지시문에는 넣지 않는다
+    instead: str = ""  # 그 전에는 무엇을 썼나 (쉼표로 여럿)
+    # 보통 말과 겹쳐서 글에서 찾지 않는 이름. 예: 스타크래프트의 "스타"는 "스타일"에도 있다.
+    # 자동 점검용이라 기억 DB에는 넣지 않는다
+    plain: list[str] = []
 
     def words(self) -> list[str]:
         return [self.term, *self.aliases]
+
+    def check_words(self) -> list[str]:
+        """글에서 찾을 이름. 노래 제목('언젠가는', '난 알아요')은 보통 말과 겹쳐서 찾지 않는다."""
+        if self.kind == "노래":
+            return []
+        return [word for word in self.words() if word not in self.plain]
 
 
 # ---------------- 재료: 기억 DB에만 들어가는 것 (답장 지시문에는 넣지 않는다) ----------------
@@ -388,7 +400,7 @@ class RawItem(Shape):
 class Settings(Shape):
     """실행마다 고르는 손잡이. 비워 두면 config(.env)의 기본값을 쓴다."""
 
-    reply_prompt: str = Field(default_factory=lambda: config.PROMPT_TEMPLATE, description="reply_prompts/ 안의 답장 지시서")
+    reply_prompt: str = Field(default_factory=lambda: config.PROMPT_TEMPLATE, description="prompting/ 안의 답장 지시서 (reply_*.txt)")
     effort: Effort = Field(
         default_factory=lambda: config.GENERATE_EFFORT, validate_default=True, description="답장을 쓸 때 생각 깊이"
     )
@@ -452,10 +464,36 @@ class Draft(Shape):
     cited: list[str] = Field(description="본문에서 꺼낸 기억 카드 id 목록")
 
 
-class Reply(Draft):
-    """reply.json: 근거 검증을 거친 답장."""
+class Problem(Shape):
+    """근거 검증(6단계)이 초안에서 찾은 문제 하나. 가벼운 Claude가 이 모양으로 답한다."""
 
-    removed: list[str] = Field(default=[], description="기억 카드에 없어 지운 문장")
+    kind: Literal["근거 없음", "앞날", "시대에 없던 말", "모르는 사람", "해석 빠짐"] = Field(description="문제의 종류")
+    quote: str = Field(description="초안의 본문이나 P.S.에서 문제가 된 문장. 글자 하나 바꾸지 않고 그대로")
+    why: str = Field(description="무엇이 왜 문제인가 한 줄")
+    fix: str = Field(description="quote 자리에 넣을 문장. 지워야 하면 빈 글자")
+
+
+class Verdict(Shape):
+    """근거 검증의 Claude 답: 찾은 문제 목록과, 고친 뒤의 본문이 꺼낸 기억 카드."""
+
+    problems: list[Problem] = Field(description="찾은 문제. 없으면 빈 목록")
+    cited: list[str] = Field(description="고친 뒤의 본문이 실제로 꺼낸 기억 카드 id")
+
+
+class Fix(Shape):
+    """근거 검증이 고친 문장 하나 (reply.json에 남는다)."""
+
+    before: str = Field(min_length=1, description="초안의 문장")
+    after: str = ""  # 고친 문장. 비면 지웠다
+    why: str = ""  # 문제의 종류와 까닭
+
+
+class Reply(Draft):
+    """reply.json: 근거 검증을 거친 답장. 초안에서 무엇을 왜 고쳤는지 함께 남는다."""
+
+    removed: list[str] = Field(default=[], description="지운 문장 (fixes 가운데 after가 빈 것)")
+    fixes: list[Fix] = Field(default=[], description="고치거나 지운 문장과 까닭")
+    warnings: list[str] = Field(default=[], description="찾았지만 저절로 고치지 못한 것. 사람이 읽고 고친다")
 
 
 # ---------------- 실행 폴더: 자동 기록 ----------------

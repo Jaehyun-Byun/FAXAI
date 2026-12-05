@@ -3,6 +3,7 @@
 import json
 from datetime import date
 
+import jinja2
 import pytest
 
 import config
@@ -150,3 +151,35 @@ def test_start_run_with_photo(folders, runs_dir):
     run_dir = materials_loader.start_run(materials_loader.load_letter(path), photo=True, settings=SETTINGS)
     assert run_folder.find(run_dir, "fax_in.*").name == "fax_in.jpg"
     assert not (run_dir / "letter_in.txt").exists()
+
+
+# ---------------- 지시문 (prompting/) ----------------
+
+
+def test_prompt_comments_never_reach_claude(tmp_path, monkeypatch):
+    """{# #} 설명 줄은 줄째 사라지고, 부품({% include %})은 그 자리에 그대로 들어간다."""
+    monkeypatch.setattr(config, "PROMPTING_DIR", tmp_path)
+    (tmp_path / "reply_v9.txt").write_text('{# 사람용 설명 #}\n[가]\n{% include "part_prompting.txt" %}\n[다]\n', encoding="utf-8")
+    (tmp_path / "part_prompting.txt").write_text("{# 부품 설명 #}\n[나] {{ child }}\n\n", encoding="utf-8")
+    assert materials_loader.prompt_template("reply_v9.txt").render(child="민지") == "[가]\n[나] 민지\n\n[다]\n"
+    assert materials_loader.reply_prompts() == ["reply_v9.txt"]
+
+
+def test_missing_prompt_or_part_is_named(tmp_path, monkeypatch):
+    """없는 지시서는 있는 지시서를 알려 주고, 지시서가 부르는 부품이 없으면 그 파일 이름을 알려 준다."""
+    monkeypatch.setattr(config, "PROMPTING_DIR", tmp_path)
+    (tmp_path / "reply_v9.txt").write_text('{% include "typo_prompting.txt" %}\n', encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="부품 prompting/typo_prompting.txt"):
+        materials_loader.prompt_template("reply_v9.txt")
+    with pytest.raises(FileNotFoundError, match="있는 지시서: reply_v9.txt"):
+        materials_loader.prompt_template("reply_v8.txt")
+
+
+def test_prompt_text_without_blanks(tmp_path, monkeypatch):
+    """채울 자리가 없는 지시문은 앞뒤 빈 줄 없이 글자로. 채울 자리를 쓰면 빈칸으로 넘어가지 않고 멈춘다."""
+    monkeypatch.setattr(config, "PROMPTING_DIR", tmp_path)
+    (tmp_path / "rules_prompting.txt").write_text("{# 설명 #}\n규칙 하나\n\n", encoding="utf-8")
+    assert materials_loader.prompt_text("rules_prompting.txt") == "규칙 하나"
+    (tmp_path / "blank_prompting.txt").write_text("{{ child }}에게\n", encoding="utf-8")
+    with pytest.raises(jinja2.UndefinedError):
+        materials_loader.prompt_text("blank_prompting.txt")

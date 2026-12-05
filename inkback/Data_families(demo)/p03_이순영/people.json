@@ -12,11 +12,11 @@
   {"id": "aunt", "name": "이모", "relation": "이모", "called": "이모", "to_child": "이모할머니", "about": "서울에 산다"},
   {"id": "cousin", "name": "이종사촌", "relation": "이종사촌", "called": "사촌", "to_child": "엄마 이종사촌", "about": "서울에 사는 이모의 자식"},
   {"id": "regulars", "name": "단골 할머니들", "relation": "창구 단골 손님", "called": "할머니들", "first_met": "1990-01-08", "first_met_precision": "month", "about": "충청은행 지점 창구의 단골 할머니들"},
-  {"id": "seongho", "name": "김성호", "relation": "남편", "called": "성호 씨", "first_met": "1993-10-20", "first_met_precision": "season",
+  {"id": "seongho", "name": "김성호", "relation": "남편", "called": "성호 씨", "names": ["김성호", "성호"], "first_met": "1993-10-20", "first_met_precision": "season",
    "roles": [
      {"since": "1993-10-20", "role": "본점에서 발령받아 온 김 대리"},
      {"since": "1993-12-20", "role": "남자친구 (지점 사람들 몰래 연애)"},
-     {"since": "1996-04-14", "role": "남편. 무뚝뚝하지만 집안일을 잘 돕는다", "to_child": "네 아빠"}
+     {"since": "1996-04-14", "role": "남편. 집안일을 잘 돕는다", "to_child": "네 아빠"}
    ],
    "about": "네 살 많고 대학을 나왔다. 무뚝뚝하다"},
   {"id": "father_in_law", "name": "시아버지", "relation": "시아버지", "called": "아버님", "to_child": "친할아버지", "first_met": "1995-09-15", "first_met_precision": "season",

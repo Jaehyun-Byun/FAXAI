@@ -12,10 +12,12 @@ python simulate.py s05 --photo --read  손글씨 사진을 1단계에서 읽기�
 python simulate.py s05 --photo         손글씨 사진으로 끝까지 (Claude 2번: 사진 읽기, 답장 쓰기)
 python simulate.py "엄마 나 잠이 안 와" --family p01 --age 25      직접 쓴 편지
 
-사진 편지: Sample_input_letters/에 머리말 파일(s06_내편지.txt)과 같은 이름의 사진(s06_내편지.jpg)을 둔다.
+사진 편지: Sample_input_letters/에 머리말 파일(s11_내편지.txt)과 같은 이름의 사진(s11_내편지.jpg)을 둔다.
 머리말 파일의 --- 아래에 사진 속 글을 쳐 두면, 그 글을 정답 삼아 읽은 글과 맞춰 본다 (비워 둬도 된다).
 
-더 고르기: --age 자녀 나이, --prompt 지시서 (v1 또는 reply_v1.txt), --effort 생각 깊이
+더 고르기: --age 자녀 나이, --prompt 지시서 (v3 또는 reply_v3.txt, 예전 것과 비교하려면 v2, v1), --effort 생각 깊이
+지시서와 지시문 부품은 prompting/에 있다 (prompting/README.md). 고친 뒤 --dry로 지시문만 만들어 보면 무료다.
+답장 아래의 '점검'은 자동 점검(reply_checks.py), '검증'은 6단계 근거 검증이 고친 문장과 못 고친 것이다.
 실행 폴더는 out/runs/에 남는다. studio의 '단계 보기'에서 같은 실행을 열어 단계마다 볼 수 있다.
 """
 
@@ -29,6 +31,7 @@ from functools import partial
 from pathlib import Path
 from typing import get_args
 
+import answer_moment
 import claude_api
 import reply_checks
 import config
@@ -61,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--read", action="store_true", help="1단계(편지 읽기)까지만: 읽은 글을 보여 주고 멈춘다")
     parser.add_argument("--dry", action="store_true", help="4단계 지시서까지만 만든다 (글 편지는 API 없음)")
     parser.add_argument("--fake", action="store_true", help="가짜 모드: Claude 대신 예시 답을 쓴다 (API 없음)")
-    parser.add_argument("--prompt", metavar="지시서", help="답장 지시서 (예: v1, reply_v1.txt)")
+    parser.add_argument("--prompt", metavar="지시서", help="답장 지시서 (예: v3, v2, reply_v1.txt)")
     parser.add_argument("--effort", choices=get_args(data_shapes.Effort), help="답장을 쓸 때 생각 깊이")
     args = parser.parse_args(argv)
 
@@ -108,14 +111,26 @@ def compare_reading(read: str, answer: str) -> tuple[int, list[str]]:
     return int(matcher.ratio() * 100), diffs
 
 
+def verify_lines(reply: data_shapes.Reply) -> list[str]:
+    """6단계 근거 검증이 한 일: "검증  고친 문장 2 (지움 1), 경고 0"과 그 아래 한 줄씩."""
+    removed = sum(1 for fix in reply.fixes if not fix.after)
+    head = f"검증  고친 문장 {len(reply.fixes)}" + (f" (지움 {removed})" if removed else "") + f", 경고 {len(reply.warnings)}"
+    lines = [head]
+    for fix in reply.fixes:
+        after = f'"{fix.after}"' if fix.after else "(지움)"
+        lines.append(f'  - "{fix.before}" → {after}  [{fix.why}]')
+    lines += [f"  ! {warning}" for warning in reply.warnings]
+    return lines
+
+
 def _settings(args) -> data_shapes.Settings:
     """명령줄의 --prompt, --effort, --fake를 실행 설정으로. 안 준 것은 .env의 기본값."""
     values = {"fake": args.fake}
     if args.prompt:
         name = args.prompt if args.prompt.endswith(".txt") else f"reply_{args.prompt}.txt"
-        if not (config.REPLY_PROMPTS_DIR / name).is_file():
-            have = ", ".join(path.name for path in sorted(config.REPLY_PROMPTS_DIR.glob("reply_*.txt")))
-            raise ValueError(f"지시서 reply_prompts/{name}이(가) 없다 (있는 지시서: {have})")
+        if name not in materials_loader.reply_prompts():
+            have = ", ".join(materials_loader.reply_prompts())
+            raise ValueError(f"지시서 prompting/{name}이(가) 없다 (있는 지시서: {have})")
         values["reply_prompt"] = name
     if args.effort:
         values["effort"] = args.effort
@@ -170,12 +185,14 @@ def _check_key(args, jobs: list[Job]) -> None:
 
 
 def _header(label: str, run_dir: Path) -> str:
-    """━━ s01_취업 → p01 박선영 (1990년, 25살, 기억 모드)"""
+    """━━ s01_취업 → p01 박선영 (1990년, 25살, 기억 모드)
+    ━━ s06_구조조정 → p03 이순영 (1997년 9월 9일, 26살, 기억 모드) 지훈이를 낳고 엿새째   ← 답장 시점(스냅샷)이 있으면
+    """
     request = run_folder.read(run_dir, "request.json")
     family = run_folder.read(run_dir, "family.json")
     persona = step2_decide_parent_age.decide(family, request.child_age)
-    who = f"{persona.year}년, {persona.parent_age}살, {persona.mode} 모드"
-    return f"━━ {label} → {family.family_id} {family.parent_name} ({who})"
+    who = f"{answer_moment.when(persona)}, {persona.parent_age}살, {persona.mode} 모드"
+    return f"━━ {label} → {family.family_id} {family.parent_name} ({who})" + (f" {persona.moment}" if persona.moment else "")
 
 
 def _report(run_dir: Path, results: list, *, until: int | None, answer: str = "") -> tuple[str, bool]:
@@ -194,6 +211,7 @@ def _report(run_dir: Path, results: list, *, until: int | None, answer: str = ""
         lines.append(run_folder.read(run_dir, "prompt.txt").rstrip())
     else:
         lines += [step7_render_handwriting.compose(run_dir), "", "점검  " + reply_checks.line(reply_checks.check(run_dir))]
+        lines += verify_lines(run_folder.read(run_dir, "reply.json"))
     if not stopped and until != 1 and (note := _photo_note(run_dir, answer)):
         lines.append(note)
     record = _read_record(run_dir) if until == 1 else run_folder.summary(run_dir)

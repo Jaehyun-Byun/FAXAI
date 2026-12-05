@@ -15,6 +15,7 @@ from typing import get_args
 
 import streamlit as st
 
+import answer_moment
 import claude_api
 import config
 import materials_loader
@@ -71,14 +72,15 @@ def new_run_form() -> None:
 
     child_age = int(st.number_input("자녀 나이", min_value=1, max_value=130, value=age))
     persona = step2_decide_parent_age.decide(family, child_age)
-    st.caption(f"→ {persona.year}년, {persona.parent_age}살의 {family.parent_name} ({persona.mode} 모드)")
+    moment = f": {persona.moment}" if persona.moment else ""  # 답장 시점(스냅샷)의 한 줄, 예: 지훈이를 낳고 엿새째
+    st.caption(f"→ {answer_moment.when(persona)}, {persona.parent_age}살의 {family.parent_name} ({persona.mode} 모드){moment}")
 
     use_photo = False
     if letter is not None and letter.photo is not None and letter.text:
         use_photo = st.checkbox("글 대신 사진으로 넣기 (1단계 사진 읽기 시험)")
 
     with st.expander("설정"):
-        prompts = sorted(path.name for path in config.REPLY_PROMPTS_DIR.glob("reply_*.txt"))
+        prompts = materials_loader.reply_prompts()  # prompting/ 안의 reply_*.txt
         reply_prompt = st.selectbox(
             "답장 지시서", prompts, index=prompts.index(config.PROMPT_TEMPLATE) if config.PROMPT_TEMPLATE in prompts else 0
         )

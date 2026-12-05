@@ -1,17 +1,21 @@
-# (2026-12-04) @Jaehyun-Byun 답장 자동 점검이 분량, 호칭, P.S. 질문, 금지어, 기억 카드를 바르게 잡는지 확인하는 테스트입니다.
+# (2026-12-04) @Jaehyun-Byun 답장 자동 점검이 분량, 호칭, P.S. 질문, 금지어, 그 시절 말, 아는 사람, 기억 카드를 바르게 잡는지 확인하는 테스트입니다.
 
+import materials_loader
 import reply_checks
 import run_folder
-from conftest import CARD
+from conftest import CARD, make_request
+from steps import step2_decide_parent_age
 
 GOOD = {"body": "민지야, " + "가" * 440, "ps": "너는 요즘 잠은 좀 자니?", "cited": ["m_017", "m_021"]}
 MEMORIES = {"top_k": [CARD, {"id": "m_021", "age": 25, "event": "면접 날 비"}]}
 
 
 def check(new_run, reply, avoid=()):
+    """시험 가족(1970년생 김영희, 25살 자녀 → 1995년)의 실행 폴더에 답장을 넣고 점검한다."""
     run_dir = new_run()
     request = run_folder.read(run_dir, "request.json")
     run_folder.write(run_dir, "request.json", request.model_copy(update={"avoid": list(avoid)}))
+    step2_decide_parent_age.run(run_dir)
     run_folder.write(run_dir, "memories.json", MEMORIES)
     run_folder.write(run_dir, "reply.json", reply)
     return reply_checks.check(run_dir)
@@ -20,7 +24,7 @@ def check(new_run, reply, avoid=()):
 def test_good_reply_passes(new_run):
     results = check(new_run, GOOD, avoid=["휴대폰"])
     assert all(result.ok for result in results), results
-    assert reply_checks.line(results) == "○ 445자  ○ 호칭 시작  ○ P.S. 질문  ○ 금지어 없음  ○ 카드 2장"
+    assert reply_checks.line(results) == "○ 445자  ○ 호칭 시작  ○ P.S. 질문  ○ 금지어 없음  ○ 그 시절 말  ○ 카드 2장"
 
 
 def test_each_rule_catches(new_run):
@@ -30,10 +34,39 @@ def test_each_rule_catches(new_run):
         "cited": ["m_017", "m_099"],
     }
     line = reply_checks.line(check(new_run, reply, avoid=["카톡", "휴대폰"]))
-    assert line == '× 18자 (400~600)  × "민지야"로 시작하지 않음  × P.S.가 질문이 아님  × 금지어 "카톡" 2번  × 넘기지 않은 카드 m_099'
+    assert line == (
+        '× 18자 (400~600)  × "민지야"로 시작하지 않음  × P.S.가 질문이 아님  × 금지어 "카톡" 2번  '
+        '× 그때 없던 말 "카톡"  × 넘기지 않은 카드 m_099'
+    )
 
 
 def test_card_count_follows_the_rule(new_run):
-    """지시서 규칙 4: 기억은 2~3개. 카드를 하나도 꺼내지 않거나 너무 많이 꺼내면 걸린다."""
+    """지시서 규칙: 기억은 2~3개. 카드를 하나도 꺼내지 않거나 너무 많이 꺼내면 걸린다."""
     assert check(new_run, {**GOOD, "cited": []})[-1].label == "카드 0장 (2~3)"
     assert check(new_run, {**GOOD, "cited": ["m_017"]})[-1].ok is False
+
+
+def test_late_words_need_no_avoid_list(new_run):
+    """주문서에 금지어가 없어도, 답장 시점(1995년)에 아직 없던 말은 시대 자료로 잡는다. 같은 말의 여러 이름은 한 묶음."""
+    reply = {**GOOD, "body": GOOD["body"] + " 스마트폰으로 카톡이랑 단톡방 다 봤어.", "ps": "인터넷은 해 봤니?"}
+    late = [result.label for result in check(new_run, reply) if result.label.startswith("그때 없던 말")]
+    assert late == ['그때 없던 말 "스마트폰", "카톡", "단톡방"']  # 인터넷은 1994년부터 있었다
+
+
+def test_people_not_met_yet(runs_dir):
+    """김미정 23살(1997년 12월)은 이듬해 봄에 만날 태호 씨를 모른다. 24살이 되면 안다. 편지를 받는 서연은 걸리지 않는다."""
+    family = materials_loader.load_family("p02")
+    for age, ok in ((23, False), (24, True)):
+        run_dir = run_folder.create(make_request(family_id="p02", child_age=age), family, letter_text="엄마, 잘 지내?")
+        step2_decide_parent_age.run(run_dir)
+        run_folder.write(run_dir, "memories.json", {"top_k": []})
+        run_folder.write(run_dir, "reply.json", {"body": "서연아, 태호 씨랑 영화 봤어.", "ps": "서연이는 뭐 좋아해?", "cited": []})
+        people = next(result for result in reply_checks.check(run_dir) if "사람" in result.label)
+        assert people.ok is ok, (age, people)
+        assert people.label == ("아는 사람만" if ok else '아직 모르는 사람 "태호"')
+
+
+def test_verify_warnings_show_up(new_run):
+    """6단계가 고치지 못한 것(warnings)이 있으면 점검 줄에 ×로 보인다."""
+    results = check(new_run, {**GOOD, "warnings": ["초안에서 찾지 못해 고치지 못했다: ..."]})
+    assert [result.label for result in results if not result.ok] == ["검증 경고 1개"]

@@ -14,11 +14,14 @@ def statuses(results):
 
 
 def test_fake_run_reaches_the_end(new_run):
-    """가짜 모드면 API 키 없이 7단계까지 간다. 빈자리(3, 6, 7)는 대역이 채운다."""
+    """가짜 모드면 API 키 없이 7단계까지 간다. 빈자리(3: 기억 DB 없음, 7: 아직 없음)는 대역이 채운다.
+
+    6단계 근거 검증은 가짜 모드에서 "문제 없음"으로 답한 것으로 치므로 초안이 그대로 답장이 된다.
+    """
     run_dir = new_run(settings=FAKE)
     assert statuses(run_engine.run(run_dir)) == [(n, "done") for n in range(1, 8)]
     log = run_folder.read(run_dir, "run.json")
-    assert [key for key, entry in log.steps.items() if entry.stand_in] == ["3", "6", "7"]
+    assert [key for key, entry in log.steps.items() if entry.stand_in] == ["3", "7"]
     assert run_folder.read(run_dir, "reply.json").body == step5_write_reply.EXAMPLE["body"]
     assert (run_dir / "reply.md").exists() and not (run_dir / "letter.png").exists()
     assert run_engine.run(run_dir) == []  # 다 있으니 다시 돌릴 것이 없다 (7단계는 run.json의 reply.md로 안다)

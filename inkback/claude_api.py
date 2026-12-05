@@ -17,6 +17,9 @@ import config
 
 # 안전 분류기가 드물게 거절하면, 서버가 같은 요청을 대체 모델로 다시 돌린다
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# 대체 모델이 없는 모델 (이름의 앞부분). Haiku 5.5는 서버 대체를 받지 않아서 fallbacks를 붙이지 않는다.
+# 거절하면 그대로 거절로 끝나고, 아래 parse()가 "거절했다"고 알린다
+NO_FALLBACK = ("claude-haiku",)
 FAKE_MODEL = "가짜"  # 가짜 모드의 호출은 이 이름으로 run.json에 남는다
 
 _calls: ContextVar[list | None] = ContextVar("claude_calls", default=None)
@@ -75,9 +78,10 @@ def parse(
         "system": system,
         "messages": [{"role": "user", "content": user}],
         "output_format": output_format,
-        "betas": [FALLBACK_BETA],
-        "fallbacks": "default",
     }
+    if not model.startswith(NO_FALLBACK):
+        request["betas"] = [FALLBACK_BETA]
+        request["fallbacks"] = "default"
     if effort:
         request["output_config"] = {"effort": effort}
 

@@ -4,7 +4,7 @@
 편지 쓰기 탭
 
 왼쪽    가족, 자녀 나이, 편지, 가짜 모드를 고르고 '답장 받기'
-오른쪽  방금 받은 답장 (편지 모양), 자동 점검, 기록. 단계마다 보려면 '단계 보기에서 열기'
+오른쪽  방금 받은 답장 (편지 모양), 자동 점검, 근거 검증이 고친 문장, 기록. 단계마다 보려면 '단계 보기에서 열기'
 """
 
 import re
@@ -12,6 +12,7 @@ from datetime import date
 
 import streamlit as st
 
+import answer_moment
 import reply_checks
 import config
 import materials_loader
@@ -25,6 +26,19 @@ from steps import step2_decide_parent_age
 def as_markdown(text: str) -> str:
     """편지 글을 그대로 보이게: 마크다운 기호를 풀고, 줄바꿈을 지킨다."""
     return re.sub(r"([\\`*_~\[\]#>|$])", r"\\\1", text).replace("\n", "  \n")
+
+
+def show_fixes(reply: data_shapes.Reply) -> None:
+    """6단계 근거 검증이 고친 문장(전과 후, 까닭)과 못 고친 것. 고친 것도 경고도 없으면 접어 둔 한 줄만."""
+    label = f"근거 검증: 고친 문장 {len(reply.fixes)}, 경고 {len(reply.warnings)}"
+    with st.expander(label, expanded=bool(reply.warnings)):
+        if not reply.fixes and not reply.warnings:
+            st.caption("초안에서 고칠 문장을 찾지 못했다.")
+        for fix in reply.fixes:
+            after = as_markdown(fix.after) if fix.after else "(지움)"
+            st.markdown(f"- ~~{as_markdown(fix.before)}~~ → {after}  \n  {as_markdown(fix.why)}")
+        for warning in reply.warnings:
+            st.warning(warning)
 
 
 def show_reply(run_dir) -> None:
@@ -44,6 +58,7 @@ def show_reply(run_dir) -> None:
             for result in reply_checks.check(run_dir)
         ]
         st.markdown("점검  " + "  ".join(marks))
+        show_fixes(run_folder.read(run_dir, "reply.json"))
     st.caption(f"기록: {run_folder.summary(run_dir)}  |  {run_dir.name}")
     if st.button("단계 보기에서 열기", help="이 실행을 단계마다 보고, 결과 파일을 고친다"):
         st.session_state["run"] = run_dir.name
@@ -65,7 +80,8 @@ with left:
         st.stop()
     age = int(st.number_input("자녀 나이", min_value=1, max_value=130, value=family.child_age_on(date.today()) or 25))
     persona = step2_decide_parent_age.decide(family, age)
-    st.caption(f"→ {persona.year}년, {persona.parent_age}살의 {family.parent_name} ({persona.mode} 모드)")
+    moment = f": {persona.moment}" if persona.moment else ""  # 답장 시점(스냅샷)의 한 줄, 예: 지훈이를 낳고 엿새째
+    st.caption(f"→ {answer_moment.when(persona)}, {persona.parent_age}살의 {family.parent_name} ({persona.mode} 모드){moment}")
     text = st.text_area(f"{family.child_name}의 편지", height=220, placeholder=f"{family.relation}, ...")
     fake = st.toggle("가짜 모드 (Claude 대신 예시 답, 무료)", value=not config.has_api_key())
     if not fake and not config.has_api_key():

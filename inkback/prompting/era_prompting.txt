@@ -1,0 +1,23 @@
+{# (2026-12-05) @Jaehyun-Byun 답장 지시서 v3의 [그 무렵 세상] 부품입니다. 답장 시점까지 1년 사이의 뉴스, 흔한 물건과 아직 드문 물건, 자녀 편지 속 그때 없던 말을 알려 줍니다 (Data_era/에서 온다). reply_v2.txt의 같은 블록과 글자가 같습니다. 쓰는 값: when, child, news, common_things, rare_things, late_words #}
+{% if news or common_things or rare_things or late_words %}
+[그 무렵 세상] {{ when }}까지 네가 아는 세상
+{% if news %}
+요즘 뉴스:
+{% for item in news %}
+- {{ item }}
+{% endfor %}
+{% endif %}
+{% if common_things %}
+요즘 흔한 물건과 말: {{ common_things | join(", ") }}
+{% endif %}
+{% if rare_things %}
+있지만 아직 드문 것: {{ rare_things | join(", ") }}
+{% endif %}
+{% if late_words %}
+{{ child }}의 편지에 나오지만 {{ when }}에는 아직 없는 말. 너는 뜻을 모르고, 따라 쓰지 않는다:
+{% for item in late_words %}
+- {{ item }}
+{% endfor %}
+{% endif %}
+
+{% endif %}

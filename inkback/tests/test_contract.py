@@ -1,5 +1,9 @@
 # (2026-12-04) @Jaehyun-Byun 단계, 실행 폴더 파일, 재료가 서로 약속을 지키는지 확인하는 테스트입니다. 새 단계나 재료를 넣으면 여기가 먼저 알려 줍니다.
 
+import re
+
+import pytest
+
 import reply_checks
 import config
 import materials_loader
@@ -7,13 +11,13 @@ import run_engine
 import run_folder
 import data_shapes
 from conftest import FAKE
-from steps import ALL_STEPS, is_stub
+from steps import ALL_STEPS, is_stub, step1_read_child_letter, step6_check_facts
 
 STEP_NAMES = ("STEP", "NAME", "DOES", "TOOL", "INPUTS", "OUTPUT", "PHASE", "EXAMPLE", "run")
 
 
 def test_folders_exist():
-    for folder in (config.REPLY_PROMPTS_DIR, config.DEMO_FAMILIES_DIR, config.SAMPLE_LETTERS_DIR, config.OUT_DIR):
+    for folder in (config.PROMPTING_DIR, config.DEMO_FAMILIES_DIR, config.SAMPLE_LETTERS_DIR, config.OUT_DIR):
         assert folder.is_dir(), folder
 
 
@@ -51,7 +55,7 @@ def test_examples_fit_their_file():
 
 def test_unbuilt_steps_are_known():
     """아직 비어 있는 단계 목록. 단계를 새로 만들면 여기서 뺀다 (studio의 '미구현' 표시도 이 판정을 쓴다)."""
-    assert [step.STEP for step in ALL_STEPS if is_stub(step)] == [6, 7]
+    assert [step.STEP for step in ALL_STEPS if is_stub(step)] == [7]
 
 
 def test_stand_ins_are_known():
@@ -60,7 +64,7 @@ def test_stand_ins_are_known():
     3단계는 진짜가 있지만 대역을 남긴다: 기억 DB(Docker)가 없는 컴퓨터와 테스트에서는 대역이 돈다.
     """
     with_stand_in = [step for step in ALL_STEPS if hasattr(step, "stand_in")]
-    assert [step.STEP for step in with_stand_in] == [3, 6, 7]
+    assert [step.STEP for step in with_stand_in] == [3, 7]
     for step in with_stand_in:
         assert run_folder.stand_in_note(step), f"{step.__name__}.stand_in에 설명이 없다"
 
@@ -96,12 +100,34 @@ def test_photo_letters_reach_the_end(runs_dir):
         assert run_folder.read(run_dir, "letter.json").method == "ocr"
 
 
-def test_every_letter_reaches_the_end(runs_dir):
-    """가짜 전체 흐름: 시험 편지마다 API 없이 7단계 끝까지 가고, 지시문에 빈칸이 없고, 자동 점검이 돈다."""
+def test_prompting_parts_are_all_used():
+    """prompting/의 부품(*_prompting.txt)은 모두 쓰인다: 답장 지시서가 부르거나({% include %}), 1단계와 6단계가 읽는다.
+    모든 지시문은 Jinja2 문법에 맞고, 지시서가 부르는 부품은 다 있다. 근거 설명({# #})은 Claude에게 가지 않는다."""
+    used = {step1_read_child_letter.READ_RULES_FILE, step6_check_facts.RULES_FILE}
+    for name in materials_loader.reply_prompts():
+        materials_loader.prompt_template(name)
+        used |= set(re.findall(r'{% include "(.+?)" %}', (config.PROMPTING_DIR / name).read_text(encoding="utf-8")))
+    assert used == {path.name for path in config.PROMPTING_DIR.glob("*_prompting.txt")}
+    for name in (step1_read_child_letter.READ_RULES_FILE, step6_check_facts.RULES_FILE):
+        text = materials_loader.prompt_text(name)
+        assert text.startswith("너는") and "{#" not in text and "#}" not in text, name
+
+
+def test_prompts_are_listed():
+    """지시서는 reply_v1, reply_v2(비교용)와 reply_v3(기본)가 있고, 기본값(.env의 INKBACK_PROMPT, 없으면 v3)이 그중 하나다."""
+    names = materials_loader.reply_prompts()
+    assert {"reply_v1.txt", "reply_v2.txt", "reply_v3.txt"} <= set(names)
+    assert config.PROMPT_TEMPLATE in names
+
+
+@pytest.mark.parametrize("prompt", ["reply_v1.txt", "reply_v2.txt", "reply_v3.txt"])
+def test_every_letter_reaches_the_end(runs_dir, prompt):
+    """가짜 전체 흐름: 시험 편지마다 API 없이 7단계 끝까지 가고, 지시문에 빈칸이 없고, 자동 점검이 돈다 (지시서마다)."""
+    settings = FAKE.model_copy(update={"reply_prompt": prompt})
     for path in materials_loader.list_letters():
-        run_dir = materials_loader.start_run(materials_loader.load_letter(path), settings=FAKE)
+        run_dir = materials_loader.start_run(materials_loader.load_letter(path), settings=settings)
         stopped = [(step.NAME, result.message) for step, result in run_engine.run(run_dir) if result.status != "done"]
         assert not stopped, (path.name, stopped)
         text = run_folder.read(run_dir, "prompt.txt")
-        assert "{{" not in text and "{%" not in text, path.name
+        assert "{{" not in text and "{%" not in text and "\n\n\n" not in text, path.name
         assert reply_checks.check(run_dir), path.name

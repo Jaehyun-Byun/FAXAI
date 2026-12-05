@@ -95,3 +95,18 @@ def test_signature_reads_age_in_korean():
     assert materials_loader.load_family("p02").voice.sign(23) == "스물세 살의 엄마가"
     with pytest.raises(ValueError):
         data_shapes.korean_age(0)
+
+
+@pytest.mark.parametrize(("family_id", "person_id"), [("p02", "taeho"), ("p03", "seongho")])
+def test_people_met_later_have_names(family_id, person_id):
+    """배우자처럼 나중에 만나는 사람은 이름(names)이 있어야 자동 점검과 6단계가 "아직 모르는 사람"을 잡는다."""
+    family = materials_loader.load_family(family_id)
+    person = next(person for person in family.people if person.id == person_id)
+    assert person.names and all(name in person.name for name in person.names)
+    assert person.first_met > family.snapshot_at(20).as_of  # 20살의 답장 시점에는 아직 모른다
+
+
+@pytest.mark.parametrize("family_id", DEMO)
+def test_signature_is_not_in_the_style(family_id):
+    """서명("스물세 살의 엄마가")은 7단계가 편지 끝에 붙인다. 문체에 적으면 답장 본문에도 들어가 두 번 서명한다."""
+    assert not [rule for rule in materials_loader.load_family(family_id).voice.style if "서명" in rule]

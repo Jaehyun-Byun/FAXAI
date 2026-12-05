@@ -6,6 +6,7 @@ import io
 from PIL import Image
 
 import claude_api
+import materials_loader
 import run_folder
 from conftest import FAKE, make_family, make_request
 from steps import step1_read_child_letter as step1
@@ -45,7 +46,8 @@ def test_photo_letter_is_read_by_claude(runs_dir, fake_claude):
     letter = run_folder.read(run_dir, "letter.json")
     assert (letter.text, letter.method, letter.unclear) == (READING.text, "ocr", READING.unclear)
     request = fake_claude.requests[0]
-    assert request["system"] == step1.READ_RULES
+    assert request["system"] == materials_loader.prompt_text(step1.READ_RULES_FILE)  # prompting/letter_reading_prompting.txt
+    assert request["system"].startswith("너는 손으로 쓴 한국어 편지를")
     assert request["output_format"] is step1.Reading
     assert [block["type"] for block in request["messages"][0]["content"]] == ["image", "text"]
 

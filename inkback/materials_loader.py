@@ -10,6 +10,9 @@ Data_families(real)/<id>_<이름>/      진짜 가족. 모양은 같고 Git에 �
 Data_era/                            era_events.json, era_terms.json  ->  data_shapes.EraEvent, EraTerm
 Sample_input_letters/<id>_<제목>.txt   머리말(family, age, avoid), --- 줄, 본문  ->  data_shapes.LetterFile
                                      같은 이름의 사진(<id>_<제목>.jpg 등)을 두면 손글씨 사진 편지가 되고, 본문은 사진 속 글의 정답이 된다
+prompting/                           Claude에게 주는 지시문 (prompting/README.md)
+                                     reply_*.txt 답장 지시서  ->  prompt_template() (4단계가 {{ }} 자리를 채운다)
+                                     채울 자리가 없는 지시문  ->  prompt_text() (1단계 읽기 규칙, 6단계 검증 규칙)
 
 family_label()  화면과 터미널에 보일 가족 이름 한 줄
 start_run()     시험 편지 한 통으로 새 실행 폴더를 만든다 (simulate, studio가 쓴다)
@@ -18,6 +21,7 @@ start_run()     시험 편지 한 통으로 새 실행 폴더를 만든다 (simu
 import json
 from pathlib import Path
 
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, Template, meta
 from pydantic import ValidationError
 
 import config
@@ -200,6 +204,39 @@ def start_run(
             raise ValueError(f"{letter.letter_id}에는 사진이 없다")
         return run_folder.create(request, family, fax=(letter.photo.name, letter.photo.read_bytes()))
     return run_folder.create(request, family, letter_text=letter.text)
+
+
+def reply_prompts() -> list[str]:
+    """고를 수 있는 답장 지시서 이름: prompting/ 안의 reply_*.txt (reply_v1.txt, reply_v2.txt, reply_v3.txt)."""
+    return sorted(path.name for path in config.PROMPTING_DIR.glob("reply_*.txt"))
+
+
+def prompt_template(name: str) -> Template:
+    """prompting/ 안의 지시문을 Jinja2 템플릿으로 연다. 없는 파일이나, 지시서가 부르는({% include %}) 없는 부품은 바로 알린다.
+
+    StrictUndefined: 4단계가 넘기지 않은 이름을 쓰면 빈칸으로 넘어가지 않고 바로 오류를 낸다.
+    trim_blocks, lstrip_blocks: {% %}와 {# #}만 있는 줄은 줄째 사라진다. 그래서 사람이 읽을 설명({# #})은 Claude에게 가지 않는다.
+    """
+    path = config.PROMPTING_DIR / name
+    if not path.is_file():
+        have = reply_prompts() if name.startswith("reply_") else sorted(file.name for file in config.PROMPTING_DIR.glob("*.txt"))
+        raise FileNotFoundError(f"지시서 prompting/{name}이(가) 없다 (있는 지시서: {', '.join(have) or '없음'})")
+    env = Environment(
+        loader=FileSystemLoader(config.PROMPTING_DIR),
+        undefined=StrictUndefined,
+        trim_blocks=True,
+        lstrip_blocks=True,
+        keep_trailing_newline=True,
+    )
+    for part in meta.find_referenced_templates(env.parse(path.read_text(encoding="utf-8"))):
+        if part and not (config.PROMPTING_DIR / part).is_file():
+            raise FileNotFoundError(f"지시서 {name}이(가) 부르는 부품 prompting/{part}이(가) 없다 (파일 이름을 확인한다)")
+    return env.get_template(name)
+
+
+def prompt_text(name: str) -> str:
+    """채울 자리가 없는 지시문을 Claude에게 보낼 글자로 (1단계 읽기 규칙, 6단계 검증 규칙). 실행할 때마다 읽으므로 고치면 바로 쓴다."""
+    return prompt_template(name).render().strip()
 
 
 def _read_json(path: Path):
