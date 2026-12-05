@@ -35,7 +35,7 @@ out/runs/<날짜-시각_편지_가족_지시서>/
 |---|---|
 | 2 Persona 판정 | 자녀 나이 → 부모 나이, 연도, 답장 시점(`as_of`). 스냅샷이 없는 가족(p01)은 그해 전체 |
 | 3 기억 검색 | 답장 시점 뒤의 카드는 찾지 않는다 |
-| 4 Prompt 조립 (지시서 v2, v3) | 그날의 모습, 그날 아는 사람, 그 나이의 말버릇, 1년 사이의 뉴스, 그때 흔하던 것과 아직 드문 것, 편지 속 그때 없던 말, 아직 만나지 않은 자녀의 다른 부모 |
+| 4 Prompt 조립 (지시서 v2, v3, v4) | 그날의 모습, 그날 아는 사람, 그 나이의 말버릇, 1년 사이의 뉴스, 그때 흔하던 것과 아직 드문 것, 편지 속 그때 없던 말, 아직 만나지 않은 자녀의 다른 부모, (v4) 5년 사이에 또래가 쓰던 말 |
 | 6 근거 검증 | 초안에서 근거 없는 사실, 앞날을 아는 말, 그때 없던 말, 아직 모르는 사람을 찾아 그 문장만 고친다 |
 | 자동 점검 | 그때 없던 말, 아직 모르는 사람의 이름이 답장에 남았나 |
 
@@ -53,13 +53,14 @@ inkback/
 │    p02_김미정/, p03_이순영/  데모 페르소나. 위 셋에 더해 날짜가 붙은 카드, snapshots.json 나이마다 답장 시점,
 │                             people.json 만난 날과 관계, hindsight.json 지금 돌아본 생각, raw/ 원문
 ├─ Data_families(real)/    진짜 가족. 모양은 Data_families(demo)와 같고 Git에 올라가지 않는다
-├─ Data_era/               시대 사건(era_events.json)과 시대 말(era_terms.json). 모든 가족이 같이 쓴다
+├─ Data_era/               시대 사건(era_events.json), 시대 말(era_terms.json), 그 무렵 또래 말(era_speech.json, 출처 달림). 모든 가족이 같이 쓴다
 ├─ Sample_input_letters/   자녀가 보냈다고 치는 시험 편지 (s01_취업.txt ~ s10_늦은공부.txt)와 손글씨 사진 (s05_사진.jpg)
 ├─ prompting/              Claude에게 주는 지시문 모음 (안내: prompting/README.md)
-│    reply_v3.txt             기본 답장 지시서. 부품(*_prompting.txt)을 이어 붙인다: 페르소나, 말투, 그 무렵 세상, 기억, 위로하는 법, 규칙
-│    empathy_prompting.txt    위로하는 법: 심리학과 상담학 근거로 쓴 공감과 위로 (v3에서 더함)
+│    reply_v4.txt             기본 답장 지시서. 부품(*_prompting.txt)을 이어 붙인다: 페르소나, 말투, 그 무렵 세상, 또래 말, 기억, 편지글로 쓰는 법, 위로하는 법, 규칙
+│    letter_style_prompting.txt   편지글로 쓰는 법: 받은 반가움, 쓰는 자리, 장면으로 들려주기, 말하듯 쓰기 (v4에서 더함)
+│    empathy_v4_prompting.txt     위로하는 법: 심리학과 상담학 근거로 쓴 공감과 위로를 친구 말투로 (v3의 empathy_prompting.txt를 고침)
 │    letter_reading_prompting.txt, fact_check_prompting.txt   1단계 사진 읽기, 6단계 근거 검증의 규칙
-│    reply_v2.txt, reply_v1.txt   비교용으로 얼려 둔 예전 지시서
+│    reply_v3.txt, reply_v2.txt, reply_v1.txt   비교용 예전 지시서 (v3는 상담 말투의 위로, 400~600자)
 │
 │  ── 돌려 보는 도구: 사람이 쓴다 ───────────────────────────
 ├─ simulate.py             터미널에서 편지 한 통 넣고 답장을 편지 모양으로 읽기
@@ -161,18 +162,18 @@ uv pip install --python .venv\Scripts\python.exe -r inkback\requirements.txt
 ━━ s06_구조조정 → p03 이순영 (1997년 9월 9일, 26살, 기억 모드) 지훈이를 낳고 엿새째
 지훈아, (답장 본문) ...
 
-1997년, 스물여섯의 엄마가
+1997년, 스물여섯의 순영이가
 
 P.S. (질문 한 문장)
 
 점검  ○ 512자  ○ 호칭 시작  ○ P.S. 질문  ○ 금지어 없음  ○ 그 시절 말  ○ 아는 사람만  ○ 카드 3장
 검증  고친 문장 1 (지움 1), 경고 0
   - "(초안의 문장)" → (지움)  [근거 없음: 기억 카드에 없는 장소]
-기록  (걸린 시간), 토큰 (수), 지시서 v3, 깊이 high, 대역 7
-저장  out\runs\<날짜-시각>_s06_p03_v3
+기록  (걸린 시간), 토큰 (수), 지시서 v4, 깊이 high, 대역 7
+저장  out\runs\<날짜-시각>_s06_p03_v4
 ```
 
-**점검**은 지시서 규칙 중 바로 셀 수 있는 것만 본다: 본문 400~600자, 호칭으로 시작, P.S.는 질문, 시험 편지의 `avoid` 말, 답장 시점에 아직 없던 말(`Data_era/era_terms.json`), 아직 만나지 않은 사람의 이름(`people.json`의 `names`), 6단계가 고치지 못한 경고, 기억 카드 2~3장. 답장이 좋은지는 사람이 읽고 판단한다.
+**점검**은 지시서 규칙 중 바로 셀 수 있는 것만 본다: 본문 글자 수와 꺼낸 기억 카드 수(지시문에 적힌 대로. v4는 900~1100자, 1~2장, v1~v3는 400~600자, 2~3장), 호칭으로 시작, P.S.는 질문, 시험 편지의 `avoid` 말, 답장 시점에 아직 없던 말(`Data_era/era_terms.json`), 아직 만나지 않은 사람의 이름(`people.json`의 `names`), 6단계가 고치지 못한 경고. 답장이 좋은지는 사람이 읽고 판단한다.
 
 **검증**은 6단계 근거 검증이 한 일이다. 고친 문장은 `"초안" → "고친 문장"`과 까닭으로, 저절로 고치지 못한 것은 `!` 줄로 보인다. `!` 줄이 있으면 사람이 답장을 읽고 고친다 (studio는 답장 아래 **근거 검증** 칸에 같은 내용을 보여 준다).
 
@@ -227,15 +228,15 @@ P.S. (질문 한 문장)
 
 | 파일 | 지키는 것 |
 |---|---|
-| `test_contract.py` | 단계, 실행 폴더 파일, 재료가 약속을 지키는가. 시험 편지마다 (사진 편지는 사진으로도) 지시서 v1, v2, v3 모두 가짜 모드로 끝까지 가는가. `prompting/`의 부품이 모두 쓰이는가 |
+| `test_contract.py` | 단계, 실행 폴더 파일, 재료가 약속을 지키는가. 시험 편지마다 (사진 편지는 사진으로도) 지시서 v1~v4 모두 가짜 모드로 끝까지 가는가. `prompting/`의 부품이 모두 쓰이는가 |
 | `test_run_folder.py` | 실행 폴더 만들기, 모양 검사, `run.json` 기록, 대역 |
-| `test_materials_loader.py` | 가족 폴더와 시험 편지 읽기, 틀린 곳 알려 주기, 지시문 읽기 (설명 줄은 빠지는가, 없는 부품을 알려 주는가) |
-| `test_step1_read_child_letter.py` ~ `test_step7_render_handwriting.py` | 단계별 결정 (사진 바로 세우기와 줄이기, 같은 나이 규칙과 답장 시점, 그 시절에서 쓰기, v2 지시문에 그날의 사실만 들어가는가, v3는 v2에 위로하는 법만 더했는가, 근거 검증이 짚은 문장만 고치는가, 서명 등) |
-| `test_answer_moment.py` | 답장 시점에 아는 것과 모르는 것: 날짜 읽기, "6일 전", 1년 사이의 뉴스, 흔한 것과 드문 것, 아직 없던 말, 아직 만나지 않은 사람 |
+| `test_materials_loader.py` | 가족 폴더와 시험 편지 읽기, 틀린 곳 알려 주기, 지시문 읽기 (설명 줄은 빠지는가, 없는 부품을 알려 주는가), 또래 말 읽기 |
+| `test_step1_read_child_letter.py` ~ `test_step7_render_handwriting.py` | 단계별 결정 (사진 바로 세우기와 줄이기, 같은 나이 규칙과 답장 시점, 그 시절에서 쓰기, v2 지시문에 그날의 사실만 들어가는가, v3는 v2에 위로하는 법만 더했는가, v4는 자녀 편지까지 v3와 같고 그 무렵 또래 말(그날 뒤의 말은 빼고)과 편지글로 쓰는 법을 더했는가, 근거 검증이 짚은 문장만 고치는가, 서명 등) |
+| `test_answer_moment.py` | 답장 시점에 아는 것과 모르는 것: 날짜 읽기, "6일 전", 1년 사이의 뉴스, 흔한 것과 드문 것, 아직 없던 말, 아직 만나지 않은 사람, 5년 사이의 또래 말 |
 | `test_memory_data.py` | 데모 페르소나(p02, p03): 카드가 원문을 그대로 가리키는가, 답장 시점마다 뒤의 사건, 아직 안 만난 사람, 아직 없던 말이 새지 않는가 |
 | `test_memory_store.py` | 기억 DB: 넣기, 답장 시점으로 거르기, 바뀐 카드만 다시 임베딩, 파일과 다르면 멈추기 |
 | `test_run_engine.py` | 끝까지 가기, 멈추기, 이어서 돌리기, 다시 만들기, 명령줄 |
-| `test_reply_checks.py` | 자동 점검 (그 시절 말, 아는 사람, 검증 경고 포함) |
+| `test_reply_checks.py` | 자동 점검 (그 시절 말, 아는 사람, 검증 경고 포함. 분량과 카드 수를 지시문에서 읽는가) |
 | `test_simulate.py` | simulate 명령 (가짜 모드, 지시서까지만, 직접 쓴 편지, 사진 편지 읽기와 정답 비교, 돈이 드는 실수 막기) |
 | `test_studio_app.py` | studio 두 탭의 클릭 흐름 |
 
@@ -297,14 +298,16 @@ avoid: 휴대폰, 스마트폰
 
 | 바꿀 것 | 위치 |
 |---|---|
-| 지시문 | `prompting/`의 부품. 기본 `reply_v3.txt`가 이어 붙인다 (어느 블록이 어느 파일인지, 고치는 법, 새 버전 만드는 법: `prompting/README.md`). 예전 것과 비교하려면 `simulate.py --prompt v2`나 studio **설정**에서 `reply_v2.txt`(위로하는 법 없음), `reply_v1.txt`를 고른다 |
-| 위로하는 방식 | `prompting/empathy_prompting.txt` (규칙마다 심리학, 상담학 근거를 설명 줄로 달았다) |
+| 지시문 | `prompting/`의 부품. 기본 `reply_v4.txt`가 이어 붙인다 (어느 블록이 어느 파일인지, 고치는 법, 새 버전 만드는 법, v4에서 바꾼 까닭: `prompting/README.md`). 예전 것과 비교하려면 `simulate.py --prompt v3`나 studio **설정**에서 `reply_v3.txt`(상담 말투, 400~600자), `reply_v2.txt`(위로하는 법 없음), `reply_v1.txt`를 고른다 |
+| 편지글의 짜임 | `prompting/letter_style_prompting.txt` (첫머리, 쓰는 자리, 장면, 말하듯 쓰기, 지어 써도 되는 것, 끝인사) |
+| 위로하는 방식 | `prompting/empathy_v4_prompting.txt` (v3는 `empathy_prompting.txt`. 규칙마다 심리학, 상담학 근거를 설명 줄로 달았다) |
 | 부모 정보, 나이별 삶 | `Data_families(demo)/<가족>/profile.json` |
 | 말투 | `Data_families(demo)/<가족>/voice.json`. 서명은 넣지 않는다 (7단계가 붙인다) |
 | 기억 | `Data_families(demo)/<가족>/memories.json`. 고친 뒤 `memory_store.py sync` |
 | 답장 시점과 그날의 삶 | `Data_families(demo)/<가족>/snapshots.json` |
 | 사람과 이름 | `Data_families(demo)/<가족>/people.json`. 나중에 만나는 사람은 `names`(그 사람만 가리키는 이름)를 적어야 점검과 6단계가 잡는다 |
 | 그 시절 말과 사건 | `Data_era/era_terms.json`, `era_events.json`. 보통 말과 겹치는 이름("멜론", "스타")은 그 말의 `plain`에 넣어 찾지 않게 한다 |
+| 그 무렵 또래 말 | `Data_era/era_speech.json`. 한 줄에 말 하나, 출처(자료 이름, 날짜, 주소)를 꼭 단다. 날짜는 그 말이 쓰였다고 확인한 자료의 날짜 (`prompting/README.md`의 "그 무렵 또래 말은 어디서 왔나") |
 | 근거 검증의 기준 | `prompting/fact_check_prompting.txt` |
 | 손글씨 사진 읽기 규칙 | `prompting/letter_reading_prompting.txt` |
 | 기억 검색 규칙 (몇 장, 점수 비율) | `memory_store.py`의 `TOP_K`, `POOL`, `WEIGHTS` |
@@ -339,7 +342,7 @@ avoid: 휴대폰, 스마트폰
 
 ## 개발 순서
 
-지금: 1 프롬프트만으로 답장, 4 편지 읽기(손글씨 사진), 2 기억 검색(기억 DB와 데모 페르소나 둘), 3 근거 검증과 스냅샷을 쓰는 지시서 v2까지 만들고, 지시문을 `prompting/`에 모아 위로하는 법을 더한 지시서 v3(기본)를 만들고, 뼈대(재료 폴더, 실행 폴더 약속, 모양 사전, 테스트)와 시뮬레이션(simulate, 가짜 모드, 대역, 점검, studio 편지 쓰기)을 갖췄다. 다음은 진짜 Claude로 v2와 v3(와 v1)를 비교하는 것, 그리고 5 손글씨 렌더.
+지금: 1 프롬프트만으로 답장, 4 편지 읽기(손글씨 사진), 2 기억 검색(기억 DB와 데모 페르소나 둘), 3 근거 검증과 스냅샷을 쓰는 지시서 v2까지 만들고, 지시문을 `prompting/`에 모아 위로하는 법을 더한 지시서 v3를 만들고, 그 무렵 또래 말과 편지글로 쓰는 법을 더해 친구 편지처럼 쓰는 지시서 v4(기본)를 만들고, 뼈대(재료 폴더, 실행 폴더 약속, 모양 사전, 테스트)와 시뮬레이션(simulate, 가짜 모드, 대역, 점검, studio 편지 쓰기)을 갖췄다. 다음은 진짜 Claude로 v3와 v4(와 v2)를 비교하는 것, 그리고 5 손글씨 렌더.
 
 | 단계 | 만드는 것 | 완료 기준 |
 |---|---|---|

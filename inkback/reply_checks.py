@@ -7,28 +7,33 @@ check(run_dir)  실행 폴더의 reply.json을 보고 점검 결과 목록을 �
 line(results)   "○ 445자  ○ 호칭 시작  × 금지어 "카톡" 1번" 같은 한 줄로 만든다
 
 눈에 바로 띄는 실수만 잡는다. 답장이 좋은지는 사람이 읽고 판단한다.
-기준은 답장 지시서의 규칙(prompting/rules_prompting.txt, 예전 것은 reply_v1.txt, reply_v2.txt)과 맞춘다.
-지시서의 규칙(분량, 호칭, P.S., 카드 수)을 바꾸면 여기도 본다.
+기준은 답장 지시서의 규칙(prompting/rules_v4_prompting.txt, 예전 것은 rules_prompting.txt, reply_v1.txt, reply_v2.txt)과 맞춘다.
+분량과 카드 수는 실행 폴더의 prompt.txt에서 읽는다 ("본문은 900~1100자로", "기억 카드는 1~2장만").
+그래서 지시서마다 다른 기준(v3는 400~600자, v4는 900~1100자)을 따로 고치지 않아도 따라간다.
+prompt.txt가 없거나 그 문장이 없으면 LENGTH, CARDS를 쓴다. 호칭과 P.S. 규칙을 바꾸면 여기도 본다.
 
 점검 순서
-  분량       본문 400~600자 (줄바꿈 빼고)
+  분량       본문 글자 수 (줄바꿈 빼고). 지시문의 "본문은 900~1100자로", 없으면 400~600자
   호칭       본문이 호칭("민지야")으로 시작하나
   P.S.       물음표로 끝나는 질문인가
   금지어      주문서의 avoid (시험 편지의 머리말에서 온다. 없으면 건너뛴다)
   그 시절 말  답장 시점에 아직 없던 말(Data_era/era_terms.json)이 없나
   아는 사람   답장 시점에 아직 만나지 않은 사람의 이름(people.json의 names)이 없나. 이름을 적어 둔 가족만
   검증 경고   6단계 근거 검증이 찾았지만 고치지 못한 것 (있을 때만)
-  카드       꺼낸 기억 카드가 2~3장이고, 3단계가 넘긴 카드인가 (언제나 맨 끝)
+  카드       꺼낸 기억 카드가 지시문의 장 수(v4는 1~2장, 없으면 2~3장)이고, 3단계가 넘긴 카드인가 (언제나 맨 끝)
 """
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import answer_moment
 import run_folder
 
-LENGTH = (400, 600)  # 본문 글자 수, 줄바꿈 빼고 (지시서 v1 규칙 6, v2 규칙 9)
-CARDS = (2, 3)  # 꺼낸 기억 카드 수 (지시서 v1 규칙 4, v2 규칙 7). 넘긴 카드가 더 적으면 그만큼만
+LENGTH = (400, 600)  # 지시문에서 읽지 못할 때의 본문 글자 수, 줄바꿈 빼고 (지시서 v1 규칙 6, v2와 v3 규칙 9)
+CARDS = (2, 3)  # 지시문에서 읽지 못할 때의 기억 카드 수 (지시서 v1 규칙 4, v2와 v3 규칙 7). 넘긴 카드가 더 적으면 그만큼만
+LENGTH_RULE = re.compile(r"본문은 (\d+)~(\d+)자")  # v1~v4 모두 이렇게 쓴다
+CARDS_RULE = re.compile(r"기억(?: 카드)?[은는] (\d+)~(\d+)[장개]")  # v1 "기억은 2~3개만", v2 이후 "기억 카드는 2~3장만"
 
 
 @dataclass
@@ -46,11 +51,13 @@ def check(run_dir: Path) -> list[Check]:
     reply = run_folder.read(run_dir, "reply.json")
     body, ps = reply.body.strip(), reply.ps.strip()
     day = answer_moment.cutoff(persona)
+    prompt = _prompt_text(run_dir)
+    length, cards = rule_range(prompt, LENGTH_RULE, LENGTH), rule_range(prompt, CARDS_RULE, CARDS)
     results = []
 
     size = len(body.replace("\n", ""))
-    ok = LENGTH[0] <= size <= LENGTH[1]
-    results.append(Check(ok, f"{size}자" if ok else f"{size}자 ({LENGTH[0]}~{LENGTH[1]})"))
+    ok = length[0] <= size <= length[1]
+    results.append(Check(ok, f"{size}자" if ok else f"{size}자 ({length[0]}~{length[1]})"))
 
     address = family.voice.address
     ok = body.startswith(address)
@@ -79,10 +86,21 @@ def check(run_dir: Path) -> list[Check]:
     if unknown:
         results.append(Check(False, f"넘기지 않은 카드 {', '.join(unknown)}"))
     else:
-        low, high = min(CARDS[0], len(given)), CARDS[1]
+        low, high = min(cards[0], len(given)), cards[1]
         ok = low <= len(reply.cited) <= high
         results.append(Check(ok, f"카드 {len(reply.cited)}장" + ("" if ok else f" ({low}~{high})")))
     return results
+
+
+def rule_range(prompt: str, rule: re.Pattern, default: tuple[int, int]) -> tuple[int, int]:
+    """지시문에 적힌 범위 ("본문은 900~1100자로" -> (900, 1100)). 없으면 default."""
+    found = rule.search(prompt)
+    return (int(found.group(1)), int(found.group(2))) if found else default
+
+
+def _prompt_text(run_dir: Path) -> str:
+    path = run_dir / "prompt.txt"
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
 def line(results: list[Check]) -> str:

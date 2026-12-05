@@ -116,3 +116,24 @@ def test_the_child_is_never_unknown():
     child = next(person for person in family.people if person.name == family.child_name)
     child.names = ["서연"]
     assert answer_moment.unknown_names("서연아, 태호 씨", family, WINTER) == ["태호"]
+
+
+def test_speech_of_that_time():
+    """그 무렵 또래 말: 그날 전 5년 사이에 쓰였다고 확인된 말만. 그날 뒤에 신문에 오른 말과 5년이 지난 말은 빠진다."""
+    texts = lambda day: [item.text for item in answer_moment.speech(day)]  # noqa: E731
+    assert texts(date(1990, 12, 31)) == []  # 1995년 전 자료는 아직 없다
+    nov_1996 = texts(date(1996, 11, 25))
+    assert {"방가방가", "머피의 법칙", "^^", "8282", "네티즌"} <= set(nov_1996)
+    assert not {"왕따", "정리해고", "캥거루족", "추카"} & set(nov_1996)
+    assert {"왕따", "정리해고", "캥거루족", "I am fine"} <= set(texts(date(1998, 12, 31)))
+    assert "방가방가" not in texts(date(2001, 6, 1))  # 1995년 12월 자료에서 5년이 지났다
+    assert texts(date(2006, 1, 1)) == []
+
+
+def test_speech_items_name_their_source():
+    """또래 말은 모두 출처(자료 이름과 날짜, 주소)를 달고, 날짜를 추정으로 잡았으면 까닭을 적는다."""
+    for item in materials_loader.load_era_speech():
+        assert item.source and item.url.startswith("https://"), item.text
+        assert item.how and item.means, item.text
+        if item.kind in ("삐삐 숫자", "이모티콘"):  # 날짜가 없는 회고 자료에서 왔다
+            assert item.since_note, item.text

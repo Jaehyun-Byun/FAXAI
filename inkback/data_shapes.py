@@ -8,6 +8,7 @@
                                       (있으면) snapshots.json, people.json도 Family에 합친다
                                       (있으면) hindsight.json -> Reflection, raw/index.json -> RawItem (기억 DB에만 들어간다)
   Data_era/                           era_events.json -> EraEvent, era_terms.json -> EraTerm (모든 가족이 같이 쓴다)
+                                      era_speech.json -> EraSpeech (그 무렵 또래가 쓰던 말, 지시서 v4)
   Sample_input_letters/<id>_<제목>.txt  머리말과 본문 (같은 이름의 사진이 있으면 사진 편지)  ->  LetterFile
 
 시간 규칙 (같은 나이 규칙)
@@ -368,6 +369,27 @@ class EraTerm(Shape):
         if self.kind == "노래":
             return []
         return [word for word in self.words() if word not in self.plain]
+
+
+class EraSpeech(Shape):
+    """그 무렵 또래가 쓰던 말 (era_speech.json의 한 칸). 지시서 v4의 [그 무렵 또래 말]에 들어간다.
+
+    since는 그 말이 처음 쓰인 날이 아니라, 쓰였다는 것을 확인한 자료가 나온 날이다
+    (그해 신문의 유행어 정리 같은 그때의 자료). 실제보다 늦게 잡히지만, 앞서 쓰는 것보다 낫다.
+    날짜가 없는 회고 자료에서 온 말은 since_note에 어떻게 잡았는지 적는다.
+    era_terms.json의 말과 달리 글에서 찾지 않는다 ("넘", "번개"는 보통 말과 겹친다).
+    """
+
+    text: str = Field(min_length=1, description='예: "방가방가"')
+    means: str = Field(min_length=1, description="뜻")
+    kind: str = Field(min_length=1, description="유행어, PC통신 말, 삐삐 숫자, 이모티콘")
+    since: date
+    since_note: str = ""  # since를 자료 날짜가 아닌 추정으로 잡았으면 그 까닭
+    until: date | None = None  # 거의 쓰지 않게 된 때
+    who: str = ""  # 누가 쓰던 말인가
+    how: str = ""  # 편지에서 어떻게 쓰나
+    source: str = Field(min_length=1, description="자료 이름과 날짜")
+    url: str = ""
 
 
 # ---------------- 재료: 기억 DB에만 들어가는 것 (답장 지시문에는 넣지 않는다) ----------------

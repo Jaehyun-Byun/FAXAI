@@ -8,6 +8,7 @@ Data_families(demo)/<id>_<이름>/     profile.json, voice.json, memories.json  
                                      hindsight.json(지금 돌아본 생각), raw/(원문)는 기억 DB에만 들어간다
 Data_families(real)/<id>_<이름>/      진짜 가족. 모양은 같고 Git에 올라가지 않는다
 Data_era/                            era_events.json, era_terms.json  ->  data_shapes.EraEvent, EraTerm
+                                     era_speech.json(그 무렵 또래 말)  ->  data_shapes.EraSpeech
 Sample_input_letters/<id>_<제목>.txt   머리말(family, age, avoid), --- 줄, 본문  ->  data_shapes.LetterFile
                                      같은 이름의 사진(<id>_<제목>.jpg 등)을 두면 손글씨 사진 편지가 되고, 본문은 사진 속 글의 정답이 된다
 prompting/                           Claude에게 주는 지시문 (prompting/README.md)
@@ -112,6 +113,16 @@ def load_era() -> tuple[list[data_shapes.EraEvent], list[data_shapes.EraTerm]]:
     return sorted(events, key=lambda event: event.occurred_on), sorted(terms, key=lambda term: term.since)
 
 
+def load_era_speech() -> list[data_shapes.EraSpeech]:
+    """그 무렵 또래가 쓰던 말 (Data_era/era_speech.json). 날짜 순으로 돌려준다. 파일이 없으면 빈 목록."""
+    speech = _validate_list(data_shapes.EraSpeech, _read_optional(config.ERA_DIR / "era_speech.json"), "era_speech.json")
+    texts = [item.text for item in speech]
+    repeated = sorted({text for text in texts if texts.count(text) > 1})
+    if repeated:
+        raise ValueError(f"또래 말이 겹친다: {', '.join(repeated)}")
+    return sorted(speech, key=lambda item: item.since)
+
+
 def family_label(family_id: str) -> str:
     """"p01 박선영(엄마), 민지". 가족을 읽지 못하면 그렇다고 붙인다."""
     try:
@@ -207,7 +218,7 @@ def start_run(
 
 
 def reply_prompts() -> list[str]:
-    """고를 수 있는 답장 지시서 이름: prompting/ 안의 reply_*.txt (reply_v1.txt, reply_v2.txt, reply_v3.txt)."""
+    """고를 수 있는 답장 지시서 이름: prompting/ 안의 reply_*.txt (reply_v1.txt ~ reply_v4.txt)."""
     return sorted(path.name for path in config.PROMPTING_DIR.glob("reply_*.txt"))
 
 

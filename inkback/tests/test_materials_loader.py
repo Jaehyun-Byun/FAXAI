@@ -183,3 +183,16 @@ def test_prompt_text_without_blanks(tmp_path, monkeypatch):
     (tmp_path / "blank_prompting.txt").write_text("{{ child }}에게\n", encoding="utf-8")
     with pytest.raises(jinja2.UndefinedError):
         materials_loader.prompt_text("blank_prompting.txt")
+
+
+def test_era_speech_loads_sorted_and_rejects_repeats(tmp_path, monkeypatch):
+    """또래 말(era_speech.json)은 날짜 순으로 읽고, 같은 말이 두 번 있으면 알려 준다. 파일이 없으면 빈 목록."""
+    monkeypatch.setattr(config, "ERA_DIR", tmp_path)
+    assert materials_loader.load_era_speech() == []
+    item = {"text": "방가방가", "means": "반갑다", "kind": "PC통신 말", "since": "1995-12-30", "source": "신문"}
+    later = {**item, "text": "왕따", "since": "1997-12-30"}
+    (tmp_path / "era_speech.json").write_text(json.dumps([later, item], ensure_ascii=False), encoding="utf-8")
+    assert [one.text for one in materials_loader.load_era_speech()] == ["방가방가", "왕따"]
+    (tmp_path / "era_speech.json").write_text(json.dumps([item, item], ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="또래 말이 겹친다: 방가방가"):
+        materials_loader.load_era_speech()

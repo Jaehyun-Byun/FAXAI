@@ -12,6 +12,7 @@ date_text(day, 정밀도)            "1997년 9월 9일", "1997년 가을"처럼
 ago(day, 정밀도, 기준일)           기준일에서 본 그 일: "6일 전", "4개월 전", "작년"
 news(day)                        그날까지 1년 사이의 시대 사건 (그 무렵 뉴스)
 things(day)                      그날 전 10년 사이에 흔해진 것과, 있지만 아직 드문 것
+speech(day)                      그날 전 5년 사이에 또래가 쓰던 말 (유행어, PC통신 말, 삐삐 숫자, 이모티콘)
 instead_at(term, day)            그 말 대신 그때 쓰던 것 가운데 그날 있던 것
 late_words(text, day)            글에 나오는 말 가운데 그날 아직 없던 말
 unknown_names(text, family, day)  글에 나오는 사람 이름 가운데 그날 아직 만나지 않은 사람
@@ -28,6 +29,7 @@ import materials_loader
 
 NEWS_DAYS = 365  # 그 무렵 뉴스: 답장 시점까지 1년 사이의 사건
 RECENT_DAYS = 3652  # 요즘 흔한 것: 답장 시점 전 10년 사이에 흔해진 것
+SPEECH_DAYS = 1826  # 그 무렵 또래 말: 답장 시점 전 5년 사이에 쓰였다고 확인된 말
 SEASONS = {1: "겨울", 2: "겨울", 3: "봄", 4: "봄", 5: "봄", 6: "여름", 7: "여름", 8: "여름", 9: "가을", 10: "가을", 11: "가을", 12: "겨울"}
 
 
@@ -113,6 +115,19 @@ def things(day: date) -> tuple[list[data_shapes.EraTerm], list[data_shapes.EraTe
         elif (day - (term.common_from or term.since)).days <= RECENT_DAYS:
             common.append(term)
     return common, rare
+
+
+def speech(day: date) -> list[data_shapes.EraSpeech]:
+    """그날 또래가 쓰던 말 (날짜 순). 그날 전 5년 사이에 쓰였다고 확인된 말만, 그날 뒤에 나온 말은 넣지 않는다.
+
+    1996년 11월에는 "방가방가", "머피의 법칙"이 들어가고, 1997년 말에야 신문에 오른 "왕따", "정리해고"는 들어가지 않는다.
+    유행어는 몇 해 지나면 낡은 말이 되므로 5년이 지난 말도 뺀다.
+    """
+    return [
+        item
+        for item in materials_loader.load_era_speech()
+        if 0 <= (day - item.since).days <= SPEECH_DAYS and (item.until is None or day < item.until)
+    ]
 
 
 def instead_at(term: data_shapes.EraTerm, day: date, terms: list[data_shapes.EraTerm] | None = None) -> list[str]:

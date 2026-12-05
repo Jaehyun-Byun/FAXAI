@@ -114,13 +114,13 @@ def test_prompting_parts_are_all_used():
 
 
 def test_prompts_are_listed():
-    """지시서는 reply_v1, reply_v2(비교용)와 reply_v3(기본)가 있고, 기본값(.env의 INKBACK_PROMPT, 없으면 v3)이 그중 하나다."""
+    """지시서는 reply_v1~v3(비교용)와 reply_v4(기본)가 있고, 기본값(.env의 INKBACK_PROMPT, 없으면 v4)이 그중 하나다."""
     names = materials_loader.reply_prompts()
-    assert {"reply_v1.txt", "reply_v2.txt", "reply_v3.txt"} <= set(names)
+    assert {"reply_v1.txt", "reply_v2.txt", "reply_v3.txt", "reply_v4.txt"} <= set(names)
     assert config.PROMPT_TEMPLATE in names
 
 
-@pytest.mark.parametrize("prompt", ["reply_v1.txt", "reply_v2.txt", "reply_v3.txt"])
+@pytest.mark.parametrize("prompt", ["reply_v1.txt", "reply_v2.txt", "reply_v3.txt", "reply_v4.txt"])
 def test_every_letter_reaches_the_end(runs_dir, prompt):
     """가짜 전체 흐름: 시험 편지마다 API 없이 7단계 끝까지 가고, 지시문에 빈칸이 없고, 자동 점검이 돈다 (지시서마다)."""
     settings = FAKE.model_copy(update={"reply_prompt": prompt})

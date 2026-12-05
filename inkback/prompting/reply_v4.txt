@@ -1,0 +1,12 @@
+{# (2026-12-05) @Jaehyun-Byun 답장 지시문 v4입니다 (기본). v3의 답장이 친구에게 쓰는 편지가 아니라 상담 글이나 요약문처럼 읽힌다는 피드백을 받고 만들었습니다. 편지를 쓴 사람이 자기 자녀라는 것을 모르는 [페르소나](persona_v4_prompting.txt)로 바꾸고 (그래서 편지 블록 이름도 [자녀 편지]가 아니라 [받은 편지]다), v3와 같은 부품(말투, 그 무렵 세상, 기억)에 [그 무렵 또래 말](era_speech_prompting.txt)을 더하고, 자녀 편지 뒤에 [편지글로 쓰는 법](letter_style_prompting.txt), 친구 말투로 바꾼 [위로하는 법](empathy_v4_prompting.txt), 분량을 늘린 [규칙](rules_v4_prompting.txt)을 붙입니다. 4단계(steps/step4_build_prompt.py)가 {{ }} 자리를 채워 실행 폴더의 prompt.txt로 만들고, 5단계가 그대로 Claude에 보냅니다. reply_v1~v3.txt는 비교용으로 그대로 둡니다 (v3가 쓰는 부품은 v4와 함께 쓰므로, 그 부품을 고치면 v3도 바뀐다). 안내는 prompting/README.md #}
+{% include "persona_v4_prompting.txt" %}
+{% include "voice_prompting.txt" %}
+{% include "era_prompting.txt" %}
+{% include "era_speech_prompting.txt" %}
+{% include "memory_prompting.txt" %}
+[받은 편지]
+{{ letter }}
+
+{% include "letter_style_prompting.txt" %}
+{% include "empathy_v4_prompting.txt" %}
+{% include "rules_v4_prompting.txt" %}

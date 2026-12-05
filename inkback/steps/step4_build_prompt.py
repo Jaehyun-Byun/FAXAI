@@ -9,14 +9,16 @@
          (그리고 모든 가족이 같이 쓰는 Data_era/의 시대 사건과 시대 말)
 만드는 것: 실행 폴더의 prompt.txt
 
-지시서에 넘기는 값. 지시서는 쓰는 값만 골라 쓴다 (reply_v1은 (v2) 표시가 없는 값만, reply_v2와 reply_v3는 모두).
-reply_v3는 한 장짜리가 아니라 부품(persona_prompting.txt 등)을 {% include %}로 이어 붙이고, 부품도 같은 값을 쓴다.
+지시서에 넘기는 값. 지시서는 쓰는 값만 골라 쓴다 (reply_v1은 (v2) 표시가 없는 값만, reply_v2와 reply_v3는 (v4) 표시가 없는 값만, reply_v4는 모두).
+reply_v3, v4는 한 장짜리가 아니라 부품(persona_prompting.txt 등)을 {% include %}로 이어 붙이고, 부품도 같은 값을 쓴다.
   1 페르소나     name, relation, year, parent_age, mode, death_age, life, child, child_age, now_year
                  (v2) when 답장 시점 글자, hometown, education, looks, traits 그 나이의 성격,
                       snapshot 그날의 모습, child_stage, child_now, stage_attitude 자녀가 어디쯤 있나,
                       other_parent 아직 만나지 않은 자녀의 다른 부모("아빠"), people 그날 아는 사람
+                 (v4) people_plain 그날 아는 사람에서 '자녀에게는 "외할머니"'를 뺀 것 (v4의 부모는 편지를 쓴 사람이 자녀인 줄 모른다)
   2 말투         address, endings, habit, notes, samples / (v2) phrases 그 나이의 말버릇, style, serious_about
   3 그 무렵 세상  (v2) news 1년 사이의 뉴스, common_things, rare_things, late_words 편지 속 그때 없던 말
+                 (v4) era_speech 그 무렵 또래가 쓰던 말 (Data_era/era_speech.json, 5년 사이)
   4 기억 카드     cards 한 줄 요약 / (v2) cards_full 날짜, 얼마 전, 장면, 함께한 사람까지
   5 자녀 편지     letter
 그 나이의 스냅샷이 없는 가족(p01처럼)은 v2의 그날 칸이 비고, 답장 시점은 그해 전체("1990년")가 된다.
@@ -94,6 +96,7 @@ def run(run_dir: Path) -> Path:
         stage_attitude=voice.by_stage.get(stage, "") if stage else "",
         other_parent=_other_parent_not_met(family, day),
         people=_people_lines(family, day, persona.child_name),
+        people_plain=_people_lines(family, day, persona.child_name, to_child=False),
         # 2 말투
         address=voice.address,
         endings=voice.endings,
@@ -108,6 +111,7 @@ def run(run_dir: Path) -> Path:
         common_things=[term.term for term in common],
         rare_things=[_with_instead(term.term, answer_moment.instead_at(term, day), "흔히 쓰던 것") for term in rare],
         late_words=[_with_instead(late.quoted(), late.instead, "그때 쓰던 것") for late in answer_moment.late_words(letter.text, day)],
+        era_speech=[_speech_line(item) for item in answer_moment.speech(day)],
         # 4 기억 카드
         cards=[_card_line(card) for card in memories.top_k],
         cards_full=[_card_full(card, persona.as_of, family) for card in memories.top_k],
@@ -167,11 +171,11 @@ def _child_stage(
     return None, ""
 
 
-def _people_lines(family: data_shapes.Family, day: date, child: str) -> list[str]:
+def _people_lines(family: data_shapes.Family, day: date, child: str, to_child: bool = True) -> list[str]:
     """그날 아는 사람 한 줄씩: '성호 씨: 남편. 네 살 많고 대학을 나왔다. 지훈에게는 "네 아빠"'.
 
     맨 앞은 부모가 그 사람을 부르는 말, 관계는 그날의 것(남자친구였다가 남편)이고,
-    끝은 그때 자녀에게 그 사람을 말하는 말이다. 아직 만나지 않은 사람과, 편지를 쓴 자녀는 넣지 않는다.
+    끝은 그때 자녀에게 그 사람을 말하는 말이다 (to_child=False면 뺀다. 자녀인 줄 모르는 v4). 아직 만나지 않은 사람과, 편지를 쓴 자녀는 넣지 않는다.
     """
     lines = []
     for person in family.people:
@@ -180,7 +184,7 @@ def _people_lines(family: data_shapes.Family, day: date, child: str) -> list[str
             continue
         who = person.called or person.name
         about = [text for text in (role.role, person.about) if text and text != who]
-        if role.to_child:
+        if to_child and role.to_child:
             about.append(f'{child}에게는 "{role.to_child}"')
         lines.append(f"{who}: {'. '.join(about)}" if about else who)
     return lines
@@ -206,6 +210,12 @@ def _phrases(voice: data_shapes.Voice, age: int) -> str:
     if known:
         return ", ".join(f'"{text}"' for text in known)
     return f'"{voice.habit}"' if voice.habit else ""
+
+
+def _speech_line(item: data_shapes.EraSpeech) -> str:
+    """또래 말 한 줄: '"방가방가": 반갑다는 인사 (PC통신을 하던 젊은 사람들, 첫인사를 장난스럽게 할 때)'."""
+    about = ", ".join(text for text in (item.who, item.how) if text)
+    return f'"{item.text}": {item.means}' + (f" ({about})" if about else "")
 
 
 def _with_instead(name: str, instead: list[str], label: str) -> str:

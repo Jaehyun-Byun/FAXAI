@@ -41,7 +41,12 @@ try:
         materials_loader.load_family(family_id)
     letters = [materials_loader.load_letter(path) for path in materials_loader.list_letters()]
     events, terms = materials_loader.load_era()
-    report(bool(family_ids), "재료", f"가족 {len(family_ids)}, 시험 편지 {len(letters)}, 시대 사건 {len(events)}, 시대 말 {len(terms)}")
+    speech = materials_loader.load_era_speech()
+    report(
+        bool(family_ids),
+        "재료",
+        f"가족 {len(family_ids)}, 시험 편지 {len(letters)}, 시대 사건 {len(events)}, 시대 말 {len(terms)}, 또래 말 {len(speech)}",
+    )
 except (OSError, ValueError) as error:
     report(False, "재료", str(error))
 # 지시문 (prompting/): 모든 파일이 Jinja2 문법에 맞고, 지시서가 부르는 부품이 다 있고, 기본 답장 지시서가 있는지

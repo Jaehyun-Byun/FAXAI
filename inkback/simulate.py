@@ -15,7 +15,7 @@ python simulate.py "엄마 나 잠이 안 와" --family p01 --age 25      직접
 사진 편지: Sample_input_letters/에 머리말 파일(s11_내편지.txt)과 같은 이름의 사진(s11_내편지.jpg)을 둔다.
 머리말 파일의 --- 아래에 사진 속 글을 쳐 두면, 그 글을 정답 삼아 읽은 글과 맞춰 본다 (비워 둬도 된다).
 
-더 고르기: --age 자녀 나이, --prompt 지시서 (v3 또는 reply_v3.txt, 예전 것과 비교하려면 v2, v1), --effort 생각 깊이
+더 고르기: --age 자녀 나이, --prompt 지시서 (v4 또는 reply_v4.txt, 예전 것과 비교하려면 v3, v2, v1), --effort 생각 깊이
 지시서와 지시문 부품은 prompting/에 있다 (prompting/README.md). 고친 뒤 --dry로 지시문만 만들어 보면 무료다.
 답장 아래의 '점검'은 자동 점검(reply_checks.py), '검증'은 6단계 근거 검증이 고친 문장과 못 고친 것이다.
 실행 폴더는 out/runs/에 남는다. studio의 '단계 보기'에서 같은 실행을 열어 단계마다 볼 수 있다.
@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--read", action="store_true", help="1단계(편지 읽기)까지만: 읽은 글을 보여 주고 멈춘다")
     parser.add_argument("--dry", action="store_true", help="4단계 지시서까지만 만든다 (글 편지는 API 없음)")
     parser.add_argument("--fake", action="store_true", help="가짜 모드: Claude 대신 예시 답을 쓴다 (API 없음)")
-    parser.add_argument("--prompt", metavar="지시서", help="답장 지시서 (예: v3, v2, reply_v1.txt)")
+    parser.add_argument("--prompt", metavar="지시서", help="답장 지시서 (예: v4, v3, reply_v1.txt)")
     parser.add_argument("--effort", choices=get_args(data_shapes.Effort), help="답장을 쓸 때 생각 깊이")
     args = parser.parse_args(argv)
 

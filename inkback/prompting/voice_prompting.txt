@@ -1,4 +1,4 @@
-{# (2026-12-05) @Jaehyun-Byun 답장 지시서 v3의 [말투] 부품입니다. 호칭, 어미, 그 나이의 말버릇, 문체, 진지하게 답하는 고민, 예시 문장을 알려 줍니다 (가족 폴더의 voice.json에서 온다). reply_v2.txt의 같은 블록과 글자가 같습니다. 쓰는 값: address, endings, phrases, style, notes, serious_about, samples #}
+{# (2026-12-05) @Jaehyun-Byun 답장 지시서 v3와 v4가 같이 쓰는 [말투] 부품입니다. 호칭, 어미, 그 나이의 말버릇, 문체, 진지하게 답하는 고민, 예시 문장을 알려 줍니다 (가족 폴더의 voice.json에서 온다). reply_v2.txt의 같은 블록과 글자가 같습니다. 쓰는 값: address, endings, phrases, style, notes, serious_about, samples #}
 [말투]
 호칭 "{{ address }}"
 {% if endings %}
